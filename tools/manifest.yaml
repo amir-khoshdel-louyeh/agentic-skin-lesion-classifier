@@ -148,8 +148,7 @@ tools:
     tier: tier3_high
     status: ready
 
-  # Legacy 7-class ISIC2019 fine-tunes (SCC excluded). Their checkpoints
-  # stay at 7 outputs; the ConvNeXt tools below cover all 8 classes.
+  # ISIC2019 fine-tunes, rebuilt 8-class on 2026-11-22 (SCC included).
   # Weights are git-ignored; tools/train_isic.py rebuilds them.
   - name: isic-efficientnet-b4
     command: tools/isic_efficientnet_b4.py
@@ -183,7 +182,8 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
-    # calibration/SUMMARY.md: acc 0.7000, ECE 0.0742, MEL recall 0.9333 — PASS.
+    # 8-class retrain (2026-11-22): acc 0.7125, ECE 0.0692, MEL 0.9000,
+    # SCC 0.7000 — PASS. See calibration/SUMMARY.md.
     calibrated: true
     vram_budget_gb: 2.0
     tier: tier3_high

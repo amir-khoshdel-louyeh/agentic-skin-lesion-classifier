@@ -1,8 +1,8 @@
-"""ViT-B/16 fine-tuned locally on ISIC2019 (7 ISIC classes).
+"""ViT-B/16 fine-tuned locally on ISIC2019 (all 8 classes, incl. SCC).
 
 Weights: models/isic-vit-b16/best.pt, built by tools/train_isic.py from
-the torchvision ImageNet ViT-B/16. Uniform JSON contract; temperature
-from models/isic-vit-b16/calibration.json.
+the torchvision ImageNet ViT-B/16. Uniform JSON contract; sensitivity
+calibration from models/isic-vit-b16/calibration.json.
 """
 
 import sys
@@ -20,5 +20,5 @@ if __name__ == "__main__":
         model_dir_name="isic-vit-b16",
         tier="tier3_high",
         vram_gb=2.0,
-        description="ViT-B/16 ISIC2019 7-class classifier.",
+        description="ViT-B/16 ISIC2019 8-class classifier (incl. SCC).",
     ))
