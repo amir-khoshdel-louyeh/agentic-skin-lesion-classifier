@@ -23,6 +23,8 @@ Usage:
   .venv/bin/python tools/train_isic.py --arch efficientnet_b4 --epochs 4
   .venv/bin/python tools/train_isic.py --arch resnet50 --epochs 4
   .venv/bin/python tools/train_isic.py --arch vit_b_16 --epochs 4
+  .venv/bin/python tools/train_isic.py --arch efficientnet_b0 --epochs 12 \
+      --size 224 --scc-weight 1.5
 """
 
 import argparse
@@ -51,6 +53,7 @@ CLASSES = list(HAM10000_CLASSES)
 CLASS_TO_IDX = {name: i for i, name in enumerate(CLASSES)}
 
 ARCHS = {
+    "efficientnet_b0": (models.efficientnet_b0, 64),
     "efficientnet_b3": (models.efficientnet_b3, 32),
     "efficientnet_b4": (models.efficientnet_b4, 32),
     "resnet50": (models.resnet50, 32),
@@ -68,6 +71,7 @@ MODERN_ARCHS = ("convnext_tiny", "convnext_small", "swin_t")
 # Output directories match the manifest/tool names (kebab-case), not the
 # torchvision architecture identifiers.
 ARCH_DIRS = {
+    "efficientnet_b0": "dermai-b0-8class",
     "efficientnet_b3": "isic-efficientnet-b3",
     "efficientnet_b4": "isic-efficientnet-b4",
     "resnet50": "isic-resnet50",
@@ -186,12 +190,14 @@ def evaluate(model, loader, device) -> tuple[float, float, float]:
 
 
 def class_weights(cases: list[tuple[str, str]],
-                  melanoma_weight: float = 1.0) -> torch.Tensor:
-    """Inverse-sqrt frequency weights, times an explicit melanoma boost.
+                  melanoma_weight: float = 1.0,
+                  scc_weight: float = 1.0) -> torch.Tensor:
+    """Inverse-sqrt frequency weights, times explicit malignancy boosts.
 
-    The boost changes what the model optimizes; it does not replace the
-    calibrated decision bias. Retraining for separation reduces how much
-    bias is needed to reach the recall target.
+    The boosts change what the model optimizes; they do not replace the
+    calibrated decision bias. Melanoma and SCC are both escalated as
+    malignant by the referee, and SCC is the rarest class, so an extra
+    weight narrows the recall gap between the two malignancies.
     """
     counts = [0] * len(CLASSES)
     for _, label in cases:
@@ -201,6 +207,7 @@ def class_weights(cases: list[tuple[str, str]],
     mean = sum(weights) / len(weights)
     weights = [w / mean for w in weights]
     weights[CLASS_TO_IDX["Melanoma"]] *= melanoma_weight
+    weights[CLASS_TO_IDX["Squamous cell carcinoma"]] *= scc_weight
     return torch.tensor(weights, dtype=torch.float32)
 
 
@@ -214,6 +221,10 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--melanoma-weight", type=float, default=1.0,
                         help="Extra loss weight on Melanoma (default 1.0).")
+    parser.add_argument("--scc-weight", type=float, default=1.0,
+                        help="Extra loss weight on SCC (default 1.0).")
+    parser.add_argument("--batch-size", type=int, default=0,
+                        help="Override the per-architecture batch size.")
     parser.add_argument("--select", choices=("accuracy", "sensitivity"),
                         default="sensitivity",
                         help="Checkpoint score: 0.5*acc + 0.5*melanoma recall.")
@@ -237,10 +248,11 @@ def main() -> int:
           f"heldout={len(heldout)}")
 
     train_tf, eval_tf = transforms_for(args.size)
+    batch_size = args.batch_size or ARCHS[args.arch][1]
     loader_kwargs = dict(num_workers=args.workers, pin_memory=True,
                          persistent_workers=args.workers > 0)
     train_loader = DataLoader(SkinDataset(train_cases, train_tf),
-                              batch_size=ARCHS[args.arch][1], shuffle=True,
+                              batch_size=batch_size, shuffle=True,
                               **loader_kwargs)
     val_loader = DataLoader(SkinDataset(val_cases, eval_tf),
                             batch_size=64, shuffle=False, **loader_kwargs)
@@ -249,7 +261,8 @@ def main() -> int:
     model = build_model(args.arch).to(device)
     ema = ModelEMA(model, args.ema_decay) if args.ema_decay > 0 else None
     criterion = nn.CrossEntropyLoss(
-        weight=class_weights(train_cases, args.melanoma_weight).to(device),
+        weight=class_weights(train_cases, args.melanoma_weight,
+                             args.scc_weight).to(device),
         label_smoothing=0.05)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr,
                                   weight_decay=0.05)
@@ -317,6 +330,8 @@ def main() -> int:
         "val_n": len(val_cases),
         "heldout_n": len(heldout),
         "melanoma_weight": args.melanoma_weight,
+        "scc_weight": args.scc_weight,
+        "batch_size": batch_size,
         "select": args.select,
         "ema_decay": args.ema_decay,
         "best_val_accuracy": round(best_acc, 4),

@@ -35,6 +35,7 @@ from control.vram import check as vram_check  # noqa: E402
 CLASSES = list(HAM10000_CLASSES)
 
 ARCHS = {
+    "efficientnet_b0": models.efficientnet_b0,
     "efficientnet_b3": models.efficientnet_b3,
     "efficientnet_b4": models.efficientnet_b4,
     "resnet50": models.resnet50,

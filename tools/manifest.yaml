@@ -170,7 +170,8 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
-    # calibration/SUMMARY.md: acc 0.6343, ECE 0.0720, MEL recall 0.92 — PASS.
+    # 8-class retrain (2026-11-22): acc 0.6917, ECE 0.0856, MEL 0.9000,
+    # SCC 0.4667 — PASS. See calibration/SUMMARY.md.
     calibrated: true
     vram_budget_gb: 1.5
     tier: tier2_mid

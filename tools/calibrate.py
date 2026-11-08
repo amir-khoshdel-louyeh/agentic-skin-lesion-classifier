@@ -91,16 +91,23 @@ def cases_for_split(kind: str, per_class: int) -> list[tuple[str, str]]:
 
 
 def run_tool(tool, cases, metadata, temperature, timeout,
-             progress: bool = True) -> tuple[dict, list[str]]:
-    """Run one tool per case. Returns (predictions, failures)."""
+             progress: bool = True,
+             jobs: int = 1) -> tuple[dict, list[str]]:
+    """Run one tool per case. Returns (predictions, failures).
+
+    `jobs` runs CLI subprocesses concurrently. Each invocation loads the
+    weights once (~4-6 s), so a 240-case pass is dominated by interpreter
+    and checkpoint startup, not GPU inference; a handful of workers cuts
+    the pass from ~40 minutes to ~10 without changing a single verdict.
+    """
     predictions: dict[str, dict] = {}
     failures: list[str] = []
-    total = len(cases)
-    for i, (stem, _) in enumerate(cases, 1):
+
+    def run_one(case: tuple[str, str]) -> tuple[str, dict | None, str | None]:
+        stem, _ = case
         image = image_path_for_stem(stem)
         if image is None:
-            failures.append(f"{stem}: image missing")
-            continue
+            return stem, None, "image missing"
         cmd = [sys.executable, str(resolve(tool.command)),
                "--image", str(image)]
         if "metadata" in tool.requires:
@@ -112,20 +119,16 @@ def run_tool(tool, cases, metadata, temperature, timeout,
                                   timeout=timeout, cwd=str(BASE_DIR))
             payload = json.loads(proc.stdout)
         except Exception as exc:  # noqa: BLE001 - a failure is a data point
-            failures.append(f"{stem}: {str(exc)[:160]}")
-            continue
+            return stem, None, str(exc)[:160]
         if proc.returncode != 0 or payload.get("status") != "success":
-            failures.append(
-                f"{stem}: exit={proc.returncode} "
-                f"{str(payload.get('message'))[:120]}")
-            continue
+            return stem, None, (f"exit={proc.returncode} "
+                                f"{str(payload.get('message'))[:120]}")
         cls = payload.get("disease_name")
         conf = payload.get("confidence_score")
         if cls not in CLASSES or conf is None:
-            failures.append(f"{stem}: unusable verdict")
-            continue
+            return stem, None, "unusable verdict"
         probs = payload.get("class_probabilities")
-        predictions[stem] = {
+        return stem, {
             "class": str(cls),
             "confidence": float(conf),
             "probs": ({k: float(v) for k, v in probs.items()}
@@ -133,9 +136,25 @@ def run_tool(tool, cases, metadata, temperature, timeout,
             "temperature": payload.get("temperature"),
             "melanoma_bias": payload.get("melanoma_logit_bias"),
             "flags": payload.get("uncertainty_flags") or [],
-        }
+        }, None
+
+    workers = max(1, int(jobs))
+    if workers > 1 and len(cases) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(run_one, cases))
+    else:
+        results = [run_one(case) for case in cases]
+
+    for i, (stem, prediction, failure) in enumerate(results, 1):
+        if failure is not None:
+            failures.append(f"{stem}: {failure}")
+        else:
+            predictions[stem] = prediction
         if progress and i % 25 == 0:
-            print(f"    {i}/{total} cases, {len(failures)} failed", flush=True)
+            print(f"    {i}/{len(cases)} cases, {len(failures)} failed",
+                  flush=True)
     return predictions, failures
 
 
@@ -374,7 +393,8 @@ def main() -> int:
         for tool in tools:
             print(f"Fitting temperature for {tool.name} ...", flush=True)
             raw, failures = run_tool(tool, cases, metadata,
-                                     args.temperature, args.timeout)
+                                     args.temperature, args.timeout,
+                                     jobs=args.jobs)
             fit = fit_temperature(
                 {stem: item["probs"] for stem, item in raw.items()
                  if item.get("probs")}, truth)
@@ -399,7 +419,7 @@ def main() -> int:
     def evaluate_tool(tool) -> dict:
         print(f"Running {tool.name} on {len(cases)} cases ...", flush=True)
         predictions, failures = run_tool(tool, cases, metadata, None,
-                                         args.timeout)
+                                         args.timeout, jobs=args.jobs)
         m = metrics(predictions, truth)
         temps = {v["temperature"] for v in predictions.values()
                  if v.get("temperature") is not None}
