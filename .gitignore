@@ -58,6 +58,12 @@ Thumbs.db
 dataset/ISIC2019_full/*
 !dataset/ISIC2019_full/help.md
 
+# Official ISIC 2019 challenge test set (external benchmark, multi-GB).
+dataset/ISIC2019_challenge_test/
+
+# PAD-UFES-20 clinical external benchmark (multi-GB).
+dataset/PAD-UFES-20/
+
 # Model artifacts / outputs
 models/
 checkpoints/
@@ -104,3 +110,5 @@ proposal.md
 /help.md
 
 
+
+dataset/PH2/
