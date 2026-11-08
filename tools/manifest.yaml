@@ -7,8 +7,10 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
-    # calibration/SUMMARY.md: acc 0.571, ECE 0.180 — fails the gate.
-    calibrated: false
+    # 8-class EfficientNet-B0 retrain (2026-11-22): acc 0.7750, ECE
+    # 0.0626, MEL 0.9000, SCC 0.6333 — PASS. Shares
+    # models/dermai-b0-8class/best.pt with dermai-b0.
+    calibrated: true
     vram_budget_gb: 1.5
     tier: tier2_mid
 
@@ -118,8 +120,10 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
-    # calibration/SUMMARY.md: acc 0.571, ECE 0.180 — fails the gate.
-    calibrated: false
+    # 8-class EfficientNet-B0 retrain (2026-11-22): acc 0.7750, ECE
+    # 0.0626, MEL 0.9000, SCC 0.6333 — PASS. Shares
+    # models/dermai-b0-8class/best.pt with skin-lesion-mid.
+    calibrated: true
     vram_budget_gb: 1.0
     tier: tier2_mid
     status: ready

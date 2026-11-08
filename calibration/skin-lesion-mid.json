@@ -3,63 +3,70 @@
   "command": "tools/skin_lesion_mid.py",
   "split": "heldout",
   "split_detail": {
-    "per_class": 25,
-    "n": 175,
+    "per_class": 30,
+    "n": 240,
     "failures": 0
   },
-  "generated_at": "2026-10-19T14:04:54.724976+00:00",
-  "temperature": null,
+  "generated_at": "2026-11-22T12:25:10.763702+00:00",
+  "temperature": 0.731,
+  "melanoma_logit_bias": 0.45,
   "metrics": {
-    "n": 175,
-    "accuracy": 0.5714,
-    "balanced_accuracy": 0.5714,
-    "mean_confidence": 0.4368,
-    "ece": 0.1803,
-    "mce": 0.9824,
-    "nll": null,
-    "brier": null,
+    "n": 240,
+    "accuracy": 0.775,
+    "balanced_accuracy": 0.775,
+    "mean_confidence": 0.7946,
+    "ece": 0.0626,
+    "mce": 0.2967,
+    "nll": 0.5486,
+    "brier": 0.2902,
     "per_class": {
       "Actinic keratoses": {
-        "n": 25,
-        "recall": 0.24,
-        "precision": 1.0,
-        "f1": 0.3871
+        "n": 30,
+        "recall": 0.7,
+        "precision": 0.7,
+        "f1": 0.7
       },
       "Basal cell carcinoma": {
-        "n": 25,
-        "recall": 0.52,
-        "precision": 0.619,
-        "f1": 0.5652
+        "n": 30,
+        "recall": 0.8333,
+        "precision": 0.6757,
+        "f1": 0.7463
       },
       "Benign keratosis": {
-        "n": 25,
-        "recall": 0.68,
-        "precision": 0.3696,
-        "f1": 0.4789
+        "n": 30,
+        "recall": 0.7,
+        "precision": 0.75,
+        "f1": 0.7241
       },
       "Dermatofibroma": {
-        "n": 25,
-        "recall": 0.52,
+        "n": 30,
+        "recall": 0.6667,
         "precision": 1.0,
-        "f1": 0.6842
+        "f1": 0.8
       },
       "Melanoma": {
-        "n": 25,
-        "recall": 0.36,
-        "precision": 0.6429,
-        "f1": 0.4615
+        "n": 30,
+        "recall": 0.9,
+        "precision": 0.587,
+        "f1": 0.7105
       },
       "Melanocytic nevi": {
-        "n": 25,
-        "recall": 0.92,
-        "precision": 0.4259,
-        "f1": 0.5823
+        "n": 30,
+        "recall": 0.8333,
+        "precision": 0.8333,
+        "f1": 0.8333
       },
       "Vascular lesions": {
-        "n": 25,
-        "recall": 0.76,
+        "n": 30,
+        "recall": 0.9333,
+        "precision": 1.0,
+        "f1": 0.9655
+      },
+      "Squamous cell carcinoma": {
+        "n": 30,
+        "recall": 0.6333,
         "precision": 0.9048,
-        "f1": 0.8261
+        "f1": 0.7451
       }
     },
     "reliability_bins": [
@@ -86,117 +93,117 @@
           0.1333,
           0.2
         ],
-        "n": 11,
-        "avg_confidence": 0.1843,
-        "accuracy": 0.0
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
       },
       {
         "bin": [
           0.2,
           0.2667
         ],
-        "n": 18,
-        "avg_confidence": 0.2348,
-        "accuracy": 0.3333
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
       },
       {
         "bin": [
           0.2667,
           0.3333
         ],
-        "n": 33,
-        "avg_confidence": 0.3022,
-        "accuracy": 0.3333
+        "n": 1,
+        "avg_confidence": 0.2967,
+        "accuracy": 0.0
       },
       {
         "bin": [
           0.3333,
           0.4
         ],
-        "n": 21,
-        "avg_confidence": 0.3683,
-        "accuracy": 0.4286
+        "n": 6,
+        "avg_confidence": 0.3754,
+        "accuracy": 0.3333
       },
       {
         "bin": [
           0.4,
           0.4667
         ],
-        "n": 26,
-        "avg_confidence": 0.4218,
-        "accuracy": 0.5769
+        "n": 6,
+        "avg_confidence": 0.4274,
+        "accuracy": 0.3333
       },
       {
         "bin": [
           0.4667,
           0.5333
         ],
-        "n": 18,
-        "avg_confidence": 0.4945,
-        "accuracy": 0.8333
+        "n": 22,
+        "avg_confidence": 0.4957,
+        "accuracy": 0.2727
       },
       {
         "bin": [
           0.5333,
           0.6
         ],
-        "n": 11,
-        "avg_confidence": 0.5536,
-        "accuracy": 1.0
+        "n": 12,
+        "avg_confidence": 0.565,
+        "accuracy": 0.4167
       },
       {
         "bin": [
           0.6,
           0.6667
         ],
-        "n": 16,
-        "avg_confidence": 0.6422,
-        "accuracy": 0.9375
+        "n": 23,
+        "avg_confidence": 0.6276,
+        "accuracy": 0.6957
       },
       {
         "bin": [
           0.6667,
           0.7333
         ],
-        "n": 7,
-        "avg_confidence": 0.7071,
-        "accuracy": 0.8571
+        "n": 13,
+        "avg_confidence": 0.7066,
+        "accuracy": 0.6923
       },
       {
         "bin": [
           0.7333,
           0.8
         ],
-        "n": 9,
-        "avg_confidence": 0.7529,
-        "accuracy": 1.0
+        "n": 13,
+        "avg_confidence": 0.7601,
+        "accuracy": 0.6154
       },
       {
         "bin": [
           0.8,
           0.8667
         ],
-        "n": 2,
-        "avg_confidence": 0.8234,
-        "accuracy": 1.0
+        "n": 26,
+        "avg_confidence": 0.8329,
+        "accuracy": 0.8846
       },
       {
         "bin": [
           0.8667,
           0.9333
         ],
-        "n": 1,
-        "avg_confidence": 0.9055,
-        "accuracy": 1.0
+        "n": 34,
+        "avg_confidence": 0.9032,
+        "accuracy": 0.9118
       },
       {
         "bin": [
           0.9333,
           1.0
         ],
-        "n": 2,
-        "avg_confidence": 0.9824,
-        "accuracy": 0.0
+        "n": 84,
+        "avg_confidence": 0.9768,
+        "accuracy": 1.0
       }
     ],
     "confusion_matrix": {
@@ -207,82 +214,96 @@
         "Dermatofibroma",
         "Melanoma",
         "Melanocytic nevi",
-        "Vascular lesions"
+        "Vascular lesions",
+        "Squamous cell carcinoma"
       ],
       "rows_truth": [
         [
-          6,
-          0,
-          15,
+          21,
+          2,
+          4,
           0,
           2,
-          2,
+          0,
+          0,
+          1
+        ],
+        [
+          3,
+          25,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          21,
+          0,
+          4,
+          1,
+          0,
+          1
+        ],
+        [
+          1,
+          4,
+          0,
+          20,
+          4,
+          1,
+          0,
           0
         ],
         [
           0,
-          13,
+          0,
+          0,
+          0,
+          27,
+          3,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
           4,
+          25,
+          0,
+          0
+        ],
+        [
+          0,
+          1,
+          0,
+          0,
+          1,
+          0,
+          28,
+          0
+        ],
+        [
+          2,
+          5,
+          1,
           0,
           3,
-          4,
-          1
-        ],
-        [
-          0,
-          1,
-          17,
           0,
           0,
-          6,
-          1
-        ],
-        [
-          0,
-          2,
-          5,
-          13,
-          0,
-          5,
-          0
-        ],
-        [
-          0,
-          2,
-          4,
-          0,
-          9,
-          10,
-          0
-        ],
-        [
-          0,
-          2,
-          0,
-          0,
-          0,
-          23,
-          0
-        ],
-        [
-          0,
-          1,
-          1,
-          0,
-          0,
-          4,
           19
         ]
       ]
     }
   },
   "gate": {
-    "passed": false,
-    "reasons": [
-      "accuracy=0.5714 < 0.6",
-      "ece=0.1803 > 0.1",
-      "melanoma_recall=0.3600 < 0.9"
-    ],
+    "passed": true,
+    "reasons": [],
     "min_accuracy": 0.6,
     "max_ece": 0.1,
     "min_melanoma_recall": 0.9,

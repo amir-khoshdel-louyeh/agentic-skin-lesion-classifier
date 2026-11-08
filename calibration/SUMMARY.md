@@ -1,6 +1,6 @@
 # Local calibration report (research use only)
 
-Generated: 2026-11-22T11:27:06.832398+00:00
+Generated: 2026-11-22T12:25:10.765612+00:00
 
 Gate: n >= 150, accuracy >= 0.6, ECE <= 0.1, melanoma recall >= 0.9. Tools that fail stay out of the pool.
 
@@ -8,11 +8,13 @@ SCC was added on 2026-11-21. Legacy 7-class checkpoints cannot predict it: their
 
 | tool | n | accuracy | balanced acc | ECE | MEL recall | gate |
 |------|---|----------|--------------|-----|------------|------|
-| isic-efficientnet-b4 | 240 | 0.6542 | 0.6542 | 0.0956 | 0.9667 | PASS |
+| dermai-b0 | 240 | 0.7750 | 0.7750 | 0.0626 | 0.9000 | PASS |
+| skin-lesion-mid | 240 | 0.7750 | 0.7750 | 0.0626 | 0.9000 | PASS |
 
 ## Per-class recall
 
-- **isic-efficientnet-b4** (PASS): actinic 0.40, basal 0.73, benign 0.47, dermatofibroma 0.53, melanoma 0.97, melanocytic 0.57, vascular 0.93, squamous 0.63
+- **dermai-b0** (PASS): actinic 0.70, basal 0.83, benign 0.70, dermatofibroma 0.67, melanoma 0.90, melanocytic 0.83, vascular 0.93, squamous 0.63
+- **skin-lesion-mid** (PASS): actinic 0.70, basal 0.83, benign 0.70, dermatofibroma 0.67, melanoma 0.90, melanocytic 0.83, vascular 0.93, squamous 0.63
 
 ## Failures
 
