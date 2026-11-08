@@ -1,28 +1,36 @@
 # Weight Provenance (Phase 2)
 Weights live under `models/` (git-ignored). This file records WHAT was
-fetched, WHERE from, and its integrity hash. No training performed.
+fetched, WHERE from, and its integrity hash. The exception is the ISIC2019
+fine-tunes, which are trained locally by `tools/train_isic.py`. The weights
+were restored on 2026-11-17; the hashes below are the current local files.
 
-## models/derm-cnn/ — light CNN triage tier [REBUILT LOCALLY]
+## models/derm-cnn/ — light CNN triage tier [IMPORTED ARCHIVE BEST]
 - Original source: https://huggingface.co/iamhmh/derm-cnn-ham10000
 - License: CC BY-NC 4.0 (weights) / MIT (code) — non-commercial only.
-- Current files were rebuilt by `tools/train_triage_model.py`
-  (`model.pth` 386,468 bytes, `model.py` arch SkinCNN, `labels.json`,
-  `calibration.json`, `metrics.json`).
-- sha256 (current local rebuild):
-  - model.pth:        3e36ddbff0bdb786ee3ca2fef1a6c176aab7dd78912487afb98e32d3d3f95629
-  - model.py:         1fe7f4ffac42d54924d2422d3906342d7bef2ff49ec3a0e70810097e0c43b617
-  - labels.json:      f4978dbb0b1fa6179ce3746b18608b99ce1fca0d0661f58948463cc643c21019
-  - calibration.json: 79a98e3f4bf1a6bd829c92f6c40677eb02b2d752e9eb7d7580db33cc097a37c0
-  - metrics.json:     f1cd6139c5149be59c22e6e246c9f491c72014da5d7d98b8e55b61d9d5716fa4
+- The active files are the best triage checkpoint from the archived app
+  version (SkinCNN architecture, 28×28 input). `tools/train_triage_model.py`
+  still exists for rebuilding the compact variant, but it does not reproduce
+  these archived bytes.
+- sha256 (current local files):
+  - model.pth:        c720b1a42a5c99ff88a858e71fff5587d0c9c8c21a6c7d6997c6c048f90c7551
+  - model.py:         5934df3560af9f84e233c5873b2df20dd4c490354e6bc309b0cdfbe332b1d853
+  - labels.json:      f91cc58878b2ebb5cc300e12a24784e25e87b28e41bfcb037cc212fa9e45cdda
+  - calibration.json: 6f0654ab43f276f68aefb0151918d00088d2dd20513d3fcb1a3f52976caf45e3
+  - metrics.json:     5db26dc5a5f765ec53b3e44bd1975d5aa131401dff01c5d92ae244bd6dfbeb11
+- Fine-tuned head: `models/derm-cnn-ft/skin_ft.pt` (sha256
+  `f8f0655b3196825bee78cbde713b533a81bd6093b5cf2497e95948bf13236dcc`)
+  is preferred by `tools/ham10000_cnn.py`, with temperature T=1.25.
 - Machine-readable source of truth: `artifacts/manifest.json`
   (verify with `tools/verify_artifacts.py --strict-models`).
 - Label map (ISIC codes): 0 akiec, 1 bcc, 2 bkl, 3 df, 4 nv, 5 vasc, 6 mel
-- Caveat: 28×28 input, claimed 0.99 accuracy looks optimistic —
-  must be measured on local 24 images before role assignment.
+- Held-out (175 cases): accuracy 0.6514, melanoma recall 0.76, ECE 0.0983.
 
 ## models/dermai-b0/ — DermAI EfficientNet-B0 candidate [DOWNLOADED, BENCHMARKED, REJECTED]
 - Source: https://huggingface.co/sgonzalez2000/dermai-efficientnet-b0
 - License: Apache-2.0.
+- Re-downloaded 2026-11-17; `model.safetensors` still hashes to
+  `bfc6892d…`, so the benchmark below was measured on these bytes. A smoke
+  run returns `status: success` (`Melanocytic nevi`, 0.3961).
 - Files: model.safetensors (16,280,748 bytes), config.json,
   preprocessor_config.json (EfficientNet 224px, mean 0.485/0.456/0.406).
 - sha256:
@@ -33,14 +41,15 @@ fetched, WHERE from, and its integrity hash. No training performed.
 - Status: benchmarked Phase 7 (report/phase7_benchmark_dermai.md),
   accuracy 0.7143 dominated by triage CNN — no agent role.
 
-## models/drdiag-vlm/ — VLM high tier [DOWNLOADED, VERIFIED]
+## models/drdiag-vlm/ — VLM high tier [BENCHMARKED, REJECTED]
 - Source: https://huggingface.co/abaryan/DrDiag_qwen2vl_Ham10000
 - Files: model.safetensors (4,418,050,848 bytes, exact server size),
   config/tokenizer/preprocessor JSONs.
 - Integrity: safetensors header parses, 729 tensors (Qwen2-VL arch).
 - VRAM note: ~4–5 GB resident — VLM phase requires FULL LLM unload
   (exceeds the 2 GB standard tool budget; sequential schedule only).
-- Status: wrapper pending (transformers Qwen2-VL path).
+- Status: benchmark-rejected; the 4.4 GB weights were not carried
+  into the active tree. The wrapper remains for reference only.
 
 ## models/isic-* — ISIC2019 7-class fine-tunes [TRAINED LOCALLY]
 - Tools: isic-efficientnet-b4, isic-resnet50, isic-vit (ViT-B/16),
@@ -61,11 +70,24 @@ fetched, WHERE from, and its integrity hash. No training performed.
   retraining); `calibration/SUMMARY.md` records the resulting held-out
   melanoma recall. The pool gate requires >= 0.70.
 - Rebuild: `.venv/bin/python tools/train_isic.py --arch <arch> --epochs 5`.
+- Archived best checkpoints restored into the active tree:
+  - `models/isic-efficientnet-b4/best.pt` sha256
+    `46b9780e3242298b6967ca2fc2f89dbca8dbefe312c85ac874512a02561f180c`
+    (melanoma-weighted fit; held-out MEL recall 1.00).
+  - `models/isic-vit-b16/best.pt` sha256
+    `9c11a4a63c20d7c492e9a7dd233e6bf8936d5c1ef7d448f9a6f41bacf4693009`
+    (highest held-out accuracy among ViT runs, 0.7200).
+  - `models/isic-resnet50/best.pt` sha256
+    `6a9e1d78e31193ad23aa7b6bd27c45ef63adf895bebe8b23cf7937cad9ff0c3c`
+    (sensitivity-tuned fit; held-out MEL recall 0.92).
 
 ## models/medsam-vit-base/ — MedSAM boundary support [DOWNLOADED]
 - Source: https://huggingface.co/wanglab/medsam-vit-base
 - License: Apache-2.0. Files: config/preprocessor JSONs +
-  pytorch_model.bin (358 MB total).
+  pytorch_model.bin (358 MB total, sha256
+  `0ef67838fba16f16c0e308eaf7a3ae6fbf4fe8e13d7a120ca932671ed9c47db0`).
+- Re-downloaded 2026-11-17 and exercised: `tools/lesion_segmentation.py` on
+  `ISIC_0000002.jpg` returned `mask_iou_score 0.9331`, area fraction 0.2607.
 - Prompt: a central box (8–92% of each side); the best of the three
   candidate masks by the model's own IoU score. Support tier only — it
   produces a mask and boundary metrics, never a class vote.
@@ -74,7 +96,18 @@ fetched, WHERE from, and its integrity hash. No training performed.
 - Source: https://huggingface.co/cesaraha/ham10000-multimodal-skin-lesion
   (Apache-2.0) + arch notebook from
   github.com/cesaraha/ham10000-multimodal-skin-lesion
-- Files: best.pt (6,406,587 bytes, 48 tensors + training meta),
-  config.json (CrossAttentionFusionModel, meta_dim 35), arch notebook.
+- Files: best.pt (6,406,587 bytes, sha256
+  `ffb2a6d8befd9592a775340b5264d8c2a17ae139c368cd3522b6c1d876f87e20`,
+  48 tensors + training meta), config.json (CrossAttentionFusionModel,
+  meta_dim 35). Re-downloaded 2026-11-17.
 - Reported: test AUROC macro 0.9385, accuracy 0.7063.
-- Status: wrapper pending (architecture extraction from notebook).
+- Architecture: `models/multimodal/arch.py` is now vendored (sha256
+  `1c4b9a3b55071e302ccfbebd935244de0e20c91d2c19f61ba5db01ef1cc89eca`)
+  and reconstructs the cross-attention block with `meta_dim=19`.
+- Fine-tuned weights: `models/multimodal-ft/best_ft.pt` (sha256
+  `43ee4433e42ef160f71ba08f696f0476b850f46da0cd6485795614c344de6ebd`)
+  are preferred by the wrappers at T=1.1. Held-out (175 cases): accuracy
+  0.6400, melanoma recall 0.44, ECE 0.1021.
+- Status: **executable.** Smoke test returns `status: success`; the gate
+  still rejects it for melanoma recall, so it remains a mid-tier support
+  member rather than a primary verdict.

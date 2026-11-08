@@ -1,66 +1,326 @@
 {
   "calibration": {
     "calibration/SUMMARY.md": {
-      "bytes": 2727,
-      "sha256": "beefa733d454c908d231fcc25b07dcaf77c3330bf0be57568810dab1e9633f9d"
+      "bytes": 2923,
+      "sha256": "df8fef542005fac53186c392c921a4f89557039f3e9c9cea6f1a8c674737757b"
     },
     "calibration/dermai-b0.json": {
       "bytes": 5019,
-      "sha256": "92d887e61664026c7fc4098e630a7208463691616333694279f6cda8117b53c0"
+      "sha256": "e6e62e9f025790bf2b44358013cce679f8ac57f0b3c9397de011f4f4e9759e49"
     },
     "calibration/ensemble-high.json": {
       "bytes": 4962,
-      "sha256": "9a3e909e4ff8fad21818c9967d4b4a853768f41e922d29cb660aab3cc6cc69d2"
+      "sha256": "c648315baa5fe78a1ef9968ccc0014793e5c1c7501f6b7a814cdb4273930761c"
     },
     "calibration/ham10000-cnn.json": {
-      "bytes": 4925,
-      "sha256": "292f4d401c20dd9fb4375687232b3d930b7f6c42e574b8b9a0b7d8c03a615023"
+      "bytes": 4968,
+      "sha256": "d6f9e1653c64d4138e874f91d03a14653ca41418295c6979b1d10a354f9b67ea"
     },
     "calibration/isic-efficientnet-b4.json": {
       "bytes": 5038,
       "sha256": "ecc048051a67943584f8ae620c6fdc11a589cae7b4f36eba9194de333ba1b496"
     },
     "calibration/isic-resnet50.json": {
-      "bytes": 5027,
-      "sha256": "b30121d0c45f359de6b57dbec73f5bd617700feba5d28510b170dcd220bef765"
+      "bytes": 4964,
+      "sha256": "5c0123c0d3b2c8610a0d75193fef6fc7cb60c2e3601a2fcd5f5480525db38573"
     },
     "calibration/isic-vit.json": {
-      "bytes": 4939,
-      "sha256": "d1f2f7d7ca26e6658c84de40f069198a50fb8cebebe52f5b53deaba4a3418dbe"
+      "bytes": 4982,
+      "sha256": "ec71e6c97834a6a8d6ab8bb14990707f8722c91ec51aa047daa76b6f0d42f41e"
     },
     "calibration/multimodal-fusion.json": {
       "bytes": 5137,
-      "sha256": "798f8aea422e70a2efe020d016cb77770d6cf6ab2af522337e266586ea761796"
+      "sha256": "5b12bc12414d89c6711c4b179d59004e442e7ba692879cb384a361c8c96bcd8e"
     },
     "calibration/skin-lesion-high.json": {
       "bytes": 4999,
-      "sha256": "fa9ccc0180671c6b1d4388a42e85c97e87491e3c7008b66d203d9c4ce3b5f14a"
+      "sha256": "ba41d1b4b9e2552c35a8f36cae8a2bba5c2c5e5d461fa1228e6104e40797db69"
     },
     "calibration/skin-lesion-mid.json": {
       "bytes": 5031,
-      "sha256": "eac0a0c4212a98edf2f226cc37c55c5b070d2a42503360086e13a7f2c32ade40"
+      "sha256": "7a42bacef1e76053ad5fd88299a5c332aefb887e20f174fb74d788a265081293"
     }
   },
   "models": {
+    "models/derm-cnn-ft/meta.json": {
+      "bytes": 378,
+      "sha256": "8e717463b63cbbf982a18eb84bd479c6aee1ef4a422cec150f7c2d79c2fe0123"
+    },
+    "models/derm-cnn-ft/skin_ft.pt": {
+      "bytes": 5119794,
+      "sha256": "f8f0655b3196825bee78cbde713b533a81bd6093b5cf2497e95948bf13236dcc"
+    },
     "models/derm-cnn/calibration.json": {
-      "bytes": 53,
-      "sha256": "79a98e3f4bf1a6bd829c92f6c40677eb02b2d752e9eb7d7580db33cc097a37c0"
+      "bytes": 54,
+      "sha256": "6f0654ab43f276f68aefb0151918d00088d2dd20513d3fcb1a3f52976caf45e3"
     },
     "models/derm-cnn/labels.json": {
       "bytes": 102,
-      "sha256": "f4978dbb0b1fa6179ce3746b18608b99ce1fca0d0661f58948463cc643c21019"
+      "sha256": "f91cc58878b2ebb5cc300e12a24784e25e87b28e41bfcb037cc212fa9e45cdda"
     },
     "models/derm-cnn/metrics.json": {
-      "bytes": 1088,
-      "sha256": "f1cd6139c5149be59c22e6e246c9f491c72014da5d7d98b8e55b61d9d5716fa4"
+      "bytes": 699,
+      "sha256": "5db26dc5a5f765ec53b3e44bd1975d5aa131401dff01c5d92ae244bd6dfbeb11"
     },
     "models/derm-cnn/model.pth": {
-      "bytes": 386468,
-      "sha256": "3e36ddbff0bdb786ee3ca2fef1a6c176aab7dd78912487afb98e32d3d3f95629"
+      "bytes": 5119928,
+      "sha256": "c720b1a42a5c99ff88a858e71fff5587d0c9c8c21a6c7d6997c6c048f90c7551"
     },
     "models/derm-cnn/model.py": {
-      "bytes": 1226,
-      "sha256": "1fe7f4ffac42d54924d2422d3906342d7bef2ff49ec3a0e70810097e0c43b617"
+      "bytes": 2562,
+      "sha256": "5934df3560af9f84e233c5873b2df20dd4c490354e6bc309b0cdfbe332b1d853"
+    },
+    "models/dermai-b0/.cache/huggingface/.gitignore": {
+      "bytes": 1,
+      "sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1"
+    },
+    "models/dermai-b0/.cache/huggingface/CACHEDIR.TAG": {
+      "bytes": 191,
+      "sha256": "f6572428f6d5e1575e73a1502895a8731f10757dfbb634909c6e154b849af91d"
+    },
+    "models/dermai-b0/.cache/huggingface/download/.gitattributes.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/dermai-b0/.cache/huggingface/download/.gitattributes.metadata": {
+      "bytes": 101,
+      "sha256": "90e9423a88dddaca40630336de405ca8f12cc63dea2e2985ed38eda1294a16f4"
+    },
+    "models/dermai-b0/.cache/huggingface/download/README.md.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/dermai-b0/.cache/huggingface/download/README.md.metadata": {
+      "bytes": 100,
+      "sha256": "2e09a37e3ef16507451a57a0aab45d86a5a43986be0c24c26fba1affc53d24f7"
+    },
+    "models/dermai-b0/.cache/huggingface/download/config.json.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/dermai-b0/.cache/huggingface/download/config.json.metadata": {
+      "bytes": 101,
+      "sha256": "c1be89967344ff436d1182e63b6e6d287846c0c3f14eaa75461248c0bb32cdb1"
+    },
+    "models/dermai-b0/.cache/huggingface/download/model.safetensors.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/dermai-b0/.cache/huggingface/download/model.safetensors.metadata": {
+      "bytes": 125,
+      "sha256": "1fe6cf7747ef76f933def27150c0726cdee7fa1d363593d0accdb767d4fd33b1"
+    },
+    "models/dermai-b0/.cache/huggingface/download/preprocessor_config.json.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/dermai-b0/.cache/huggingface/download/preprocessor_config.json.metadata": {
+      "bytes": 101,
+      "sha256": "0063130599ee08d303f7012d2a70ccce642dfddf3b0616235581937eee0ef8cc"
+    },
+    "models/dermai-b0/.cache/huggingface/trees/a60a218a5e8892c7b9941c271748b4e591522169.json": {
+      "bytes": 744,
+      "sha256": "04bc7a2aab4198e6a30595ff7b2331d5b9cf7b958b493812eb82629c6a909f6d"
+    },
+    "models/dermai-b0/.gitattributes": {
+      "bytes": 1519,
+      "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+    },
+    "models/dermai-b0/README.md": {
+      "bytes": 405,
+      "sha256": "d0dcacedad814e221f320188d1b9d55080673231926f71a336f2092289979863"
+    },
+    "models/dermai-b0/config.json": {
+      "bytes": 1446,
+      "sha256": "84d9704a779d92e3ed7a955d5fb72fd522068f5381c911d38a6d03c0f06ae2c1"
+    },
+    "models/dermai-b0/model.safetensors": {
+      "bytes": 16280748,
+      "sha256": "bfc6892df8c2b40f7bd0d012f2104a734782d2a75fbd8ac73608b47056cd4382"
+    },
+    "models/dermai-b0/preprocessor_config.json": {
+      "bytes": 495,
+      "sha256": "f678895d3b0b6d95f32b0ab9d683c127c69b5f45939f82932cb90eb58bffa51e"
+    },
+    "models/isic-efficientnet-b4/best.pt": {
+      "bytes": 70963747,
+      "sha256": "46b9780e3242298b6967ca2fc2f89dbca8dbefe312c85ac874512a02561f180c"
+    },
+    "models/isic-efficientnet-b4/calibration.json": {
+      "bytes": 367,
+      "sha256": "f8573325eee8952414dd0c9835f50af2a28714285f8224eeeea2722ff287faef"
+    },
+    "models/isic-efficientnet-b4/meta.json": {
+      "bytes": 1733,
+      "sha256": "74eb0f8e775083853868be407e600ef810acb7a761d08d8342e40b23d5c4dce8"
+    },
+    "models/isic-resnet50/best.pt": {
+      "bytes": 94389741,
+      "sha256": "6a9e1d78e31193ad23aa7b6bd27c45ef63adf895bebe8b23cf7937cad9ff0c3c"
+    },
+    "models/isic-resnet50/calibration.json": {
+      "bytes": 363,
+      "sha256": "223c3ca4e502083ca63f73aaed2bc318442c196979ee945d873c67f8d3248716"
+    },
+    "models/isic-resnet50/meta.json": {
+      "bytes": 1310,
+      "sha256": "4c0c8941b9df48f72d532a530731516082c48e4795f9996aae1905d3ecebf67e"
+    },
+    "models/isic-vit-b16/best.pt": {
+      "bytes": 343266997,
+      "sha256": "9c11a4a63c20d7c492e9a7dd233e6bf8936d5c1ef7d448f9a6f41bacf4693009"
+    },
+    "models/isic-vit-b16/calibration.json": {
+      "bytes": 361,
+      "sha256": "d3d1849d63551ba4e0e2dd323c5fbe8c01aecbec467445682b2f6587fec74703"
+    },
+    "models/isic-vit-b16/meta.json": {
+      "bytes": 1069,
+      "sha256": "88b26eb746cdddb773aadf5ae223a5dbb2d4964dcf4ccb4186d1ed984f773e1a"
+    },
+    "models/medsam-vit-base/.cache/huggingface/.gitignore": {
+      "bytes": 1,
+      "sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1"
+    },
+    "models/medsam-vit-base/.cache/huggingface/CACHEDIR.TAG": {
+      "bytes": 191,
+      "sha256": "f6572428f6d5e1575e73a1502895a8731f10757dfbb634909c6e154b849af91d"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/.gitattributes.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/.gitattributes.metadata": {
+      "bytes": 100,
+      "sha256": "02706937fe0a326128d00bd6a4d710bba4841634041803ac170ca1a98e91cbf2"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/README.md.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/README.md.metadata": {
+      "bytes": 100,
+      "sha256": "f56da27a4863bf4c65cd7ea51d946a6d833876a7aca7665abb7d4b9885dd8061"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/config.json.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/config.json.metadata": {
+      "bytes": 101,
+      "sha256": "e859aeaaaa3fcdff8d13bba023bf0fb7e1fb85d92ad441d8c846780f3ae7883c"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/preprocessor_config.json.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/preprocessor_config.json.metadata": {
+      "bytes": 101,
+      "sha256": "070edfc0154da77a20680b1ec6a09d607f3e901609ed8a0236182b39eefa8e50"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/pytorch_model.bin.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/medsam-vit-base/.cache/huggingface/download/pytorch_model.bin.metadata": {
+      "bytes": 124,
+      "sha256": "8887cecbba2aa5a64dcd240d0758d5bb79de49f6b3a76ed223e4bb2a8e62ac92"
+    },
+    "models/medsam-vit-base/.cache/huggingface/trees/de8488bca37bb1d4fb190f612c516126d739ce3b.json": {
+      "bytes": 747,
+      "sha256": "b2bb5cba3a024e58a7140a36a79ac3d96d662973ae9b2f455e13dd199962836c"
+    },
+    "models/medsam-vit-base/.gitattributes": {
+      "bytes": 1477,
+      "sha256": "db7c0371f46f0840b8f25794c1e3321c9b5820a8cb6ba9694a46fc64b8fae5a6"
+    },
+    "models/medsam-vit-base/README.md": {
+      "bytes": 4515,
+      "sha256": "344cae590631ba125945cce578666c9c097c5f023ef5f9e79f976ed819e46925"
+    },
+    "models/medsam-vit-base/config.json": {
+      "bytes": 6517,
+      "sha256": "930245d4ff7203cc9c10a69dba5a87c251a0be79a8b1448eea7412d4a0ef1432"
+    },
+    "models/medsam-vit-base/preprocessor_config.json": {
+      "bytes": 466,
+      "sha256": "225545a743c654e3c495ec6f545a0eaba57c8ba3fbbd8483b3cb1c0fc58db517"
+    },
+    "models/medsam-vit-base/pytorch_model.bin": {
+      "bytes": 375045749,
+      "sha256": "0ef67838fba16f16c0e308eaf7a3ae6fbf4fe8e13d7a120ca932671ed9c47db0"
+    },
+    "models/multimodal-ft/best_ft.pt": {
+      "bytes": 2142803,
+      "sha256": "43ee4433e42ef160f71ba08f696f0476b850f46da0cd6485795614c344de6ebd"
+    },
+    "models/multimodal-ft/meta.json": {
+      "bytes": 632,
+      "sha256": "048d9a963cbf87ace1a3f96536562ccc8775a301aa34b77e65d342410df4c497"
+    },
+    "models/multimodal/.cache/huggingface/.gitignore": {
+      "bytes": 1,
+      "sha256": "684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1"
+    },
+    "models/multimodal/.cache/huggingface/CACHEDIR.TAG": {
+      "bytes": 191,
+      "sha256": "f6572428f6d5e1575e73a1502895a8731f10757dfbb634909c6e154b849af91d"
+    },
+    "models/multimodal/.cache/huggingface/download/.gitattributes.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/multimodal/.cache/huggingface/download/.gitattributes.metadata": {
+      "bytes": 101,
+      "sha256": "acb79a784b539670e2e20f1df7c9f8780c83da18f47d2b44904226bd2df64bb3"
+    },
+    "models/multimodal/.cache/huggingface/download/README.md.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/multimodal/.cache/huggingface/download/README.md.metadata": {
+      "bytes": 101,
+      "sha256": "a62446f0b36a045eb90a8cdf37ddb85c67e10a0345367a97749a687a2686592d"
+    },
+    "models/multimodal/.cache/huggingface/download/best.pt.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/multimodal/.cache/huggingface/download/best.pt.metadata": {
+      "bytes": 125,
+      "sha256": "d34f136b65d5985fda1dde694af366eabe743384ea0ffdd181f0ab03d788493d"
+    },
+    "models/multimodal/.cache/huggingface/download/config.json.lock": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "models/multimodal/.cache/huggingface/download/config.json.metadata": {
+      "bytes": 101,
+      "sha256": "a3d2c811e2e5498251e14bf4051e5022f23019e96a1326986ed88f5c5d7938de"
+    },
+    "models/multimodal/.cache/huggingface/trees/e546749e7348bb0a3f1d1ea8ab1c1e1173f0c39f.json": {
+      "bytes": 622,
+      "sha256": "29e1ab24dd4f4ca0db6b382f2caeacff8889ff69cfe2b521de5bbfa953b0e5c3"
+    },
+    "models/multimodal/.gitattributes": {
+      "bytes": 1519,
+      "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+    },
+    "models/multimodal/README.md": {
+      "bytes": 2499,
+      "sha256": "5984d11a446197a8edeb0348697fb0665fb7ad09d8f9fe52f4f6bcba64715111"
+    },
+    "models/multimodal/arch.py": {
+      "bytes": 3784,
+      "sha256": "1c4b9a3b55071e302ccfbebd935244de0e20c91d2c19f61ba5db01ef1cc89eca"
+    },
+    "models/multimodal/best.pt": {
+      "bytes": 6406587,
+      "sha256": "ffb2a6d8befd9592a775340b5264d8c2a17ae139c368cd3522b6c1d876f87e20"
+    },
+    "models/multimodal/config.json": {
+      "bytes": 581,
+      "sha256": "ac3066e1f1a6cc5253794d3c9519a31817a8eccf49b74d498ea56b7e9f5a9709"
     }
   },
   "platform": "linux-x86_64",
