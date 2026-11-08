@@ -51,9 +51,51 @@ were restored on 2026-11-17; the hashes below are the current local files.
 - Status: benchmark-rejected; the 4.4 GB weights were not carried
   into the active tree. The wrapper remains for reference only.
 
+## models/isic-convnext-* — modern ImageNet backbones [TRAINED LOCALLY 2026-11-21]
+- Tools: `isic-convnext-tiny` (ConvNeXt-Tiny) and `isic-convnext-small`
+  (ConvNeXt-Small). Both PASS the strict held-out gate on all eight
+  ISIC2019 classes, SCC included.
+- Init: torchvision ImageNet-1K weights (`convnext_tiny-983f1562.pth`,
+  `convnext_small-0c510722.pth`). No external fine-tuned checkpoint, no
+  API, no LLM.
+- Data: `dataset/ISIC2019_full` train split from
+  `control.eval.split_for_training` (24,707 images; 240 calibration and
+  240 held-out cases disjoint; 30/class over all 8 diagnoses; UNK
+  excluded). Adding SCC left every earlier class's seeded split
+  unchanged.
+- Recipe: 288 px, 10 epochs, bf16 autocast, AdamW + OneCycle, batch
+  32 (tiny) / 16 (small), TrivialAugmentWide + RandomErasing, melanoma
+  loss weight 2.0, weight EMA 0.999. Checkpoint selected on
+  0.5*val_acc + 0.5*val_melanoma_recall. Best validation: tiny
+  0.8417 acc / 0.8667 MEL recall; small 0.8250 / 0.9333.
+- Files per dir: `best.pt` (state_dict + arch/classes/size/EMA flag),
+  `meta.json` (splits, per-epoch history), `calibration.json`
+  (sensitivity fit; target 0.90).
+- Held-out (240 cases, 30/class), via `tools/calibrate.py`:
+  - isic-convnext-tiny: accuracy 0.8250, ECE 0.0594, MEL recall 0.9000,
+    SCC recall 0.7667 (bias 0.65, T 0.847).
+  - isic-convnext-small: accuracy 0.8292, ECE 0.0595, MEL recall 0.9000,
+    SCC recall 0.7000 (bias 1.35, T 1.029).
+- Independent official ISIC2019 challenge test (6,191 eight-class rows;
+  2,047 UNK rows excluded), `tools/eval_external.py`:
+  - tiny: accuracy 0.7261, balanced 0.6357, MEL recall 0.8508,
+    MEL AUROC 0.9309, ECE 0.0639, SCC recall 0.4485.
+  - small: accuracy 0.7283, balanced 0.6290, MEL recall 0.8304,
+    MEL AUROC 0.9252, ECE 0.0843, SCC recall 0.4606.
+- Rebuild: `.venv/bin/python tools/train_isic.py --arch convnext_tiny
+  --epochs 10 --size 288 --lr 2e-4 --melanoma-weight 2.0` (and
+  `convnext_small`, `--lr 1.5e-4`), then
+  `tools/fit_temperature.py --model-dir models/<dir>` and
+  `tools/calibrate.py --tools <name> --split heldout --per-class 30`.
+- Caveat: SCC recall is measured but not yet part of the gate; on the
+  independent test it is 0.45-0.46, well below melanoma recall.
+
 ## models/isic-* — ISIC2019 7-class fine-tunes [TRAINED LOCALLY]
 - Tools: isic-efficientnet-b4, isic-resnet50, isic-vit (ViT-B/16),
   isic-ensemble (mean of the three).
+- These checkpoints predate SCC support (2026-11-21) and keep seven
+  outputs. Their calibration records are frozen at the 7-class held-out
+  metrics; `calibration/SUMMARY.md` shows SCC recall 0.00 for them.
 - Data: `dataset/ISIC2019_full` (SCC excluded — out of the 7-class
   coverage). Splits from `control.eval.split_for_training`: train never
   sees calibration/validation/held-out, and demo stems stay excluded.
@@ -65,10 +107,14 @@ were restored on 2026-11-17; the hashes below are the current local files.
   `tools/fit_temperature.py` on the disjoint calibration split;
   `calibration/<tool>.json` holds the held-out metrics + gate.
 - Sensitivity: the fit adds the SMALLEST melanoma logit bias that
-  reaches 0.75 melanoma recall on the calibration split, then refits
-  temperature by NLL. This is a decision-prior adjustment (no
-  retraining); `calibration/SUMMARY.md` records the resulting held-out
-  melanoma recall. The pool gate requires >= 0.70.
+  reaches the configured target melanoma recall (currently 0.90) on the
+  calibration split, then refits temperature by NLL. This is a
+  decision-prior adjustment (no retraining); `calibration/SUMMARY.md`
+  records the resulting held-out melanoma recall. The pool gate requires
+  >= 0.90.
+- `isic-vit` was refit to the 0.90 target on 2026-11-21 (bias 2.4,
+  T 1.029): held-out accuracy 0.7000, ECE 0.0742, MEL recall 0.9333 —
+  now clears the gate.
 - Rebuild: `.venv/bin/python tools/train_isic.py --arch <arch> --epochs 5`.
 - Archived best checkpoints restored into the active tree:
   - `models/isic-efficientnet-b4/best.pt` sha256

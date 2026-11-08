@@ -1,8 +1,8 @@
 {
   "calibration": {
     "calibration/SUMMARY.md": {
-      "bytes": 2923,
-      "sha256": "df8fef542005fac53186c392c921a4f89557039f3e9c9cea6f1a8c674737757b"
+      "bytes": 3595,
+      "sha256": "922ee93cdf835f6397f167837e6eaffeed35a4cdc50f44ade20d79428583ed7f"
     },
     "calibration/dermai-b0.json": {
       "bytes": 5019,
@@ -16,6 +16,14 @@
       "bytes": 4968,
       "sha256": "d6f9e1653c64d4138e874f91d03a14653ca41418295c6979b1d10a354f9b67ea"
     },
+    "calibration/isic-convnext-small.json": {
+      "bytes": 5363,
+      "sha256": "d0564123c25ca9ec027203c5d6a6b2ff77fc3b331c17d5910cc2d9e9cc065d0c"
+    },
+    "calibration/isic-convnext-tiny.json": {
+      "bytes": 5362,
+      "sha256": "a36f0fbdd6c5fe80e15391c093d93cf44a401320ff094fc5ba69ba25f0c80a29"
+    },
     "calibration/isic-efficientnet-b4.json": {
       "bytes": 5038,
       "sha256": "ecc048051a67943584f8ae620c6fdc11a589cae7b4f36eba9194de333ba1b496"
@@ -25,8 +33,8 @@
       "sha256": "5c0123c0d3b2c8610a0d75193fef6fc7cb60c2e3601a2fcd5f5480525db38573"
     },
     "calibration/isic-vit.json": {
-      "bytes": 4982,
-      "sha256": "ec71e6c97834a6a8d6ab8bb14990707f8722c91ec51aa047daa76b6f0d42f41e"
+      "bytes": 4954,
+      "sha256": "664298dd6a1985eaf573ee5fdf228757581cacf316f4845bb8d6ec1fe289d03c"
     },
     "calibration/multimodal-fusion.json": {
       "bytes": 5137,
@@ -142,6 +150,30 @@
       "bytes": 495,
       "sha256": "f678895d3b0b6d95f32b0ab9d683c127c69b5f45939f82932cb90eb58bffa51e"
     },
+    "models/isic-convnext-small/best.pt": {
+      "bytes": 197947125,
+      "sha256": "5d0d06a6cfddc49309f5a4d8bf5bfbc1bd172cc5cf342f3dddf3b0f089aa07f3"
+    },
+    "models/isic-convnext-small/calibration.json": {
+      "bytes": 367,
+      "sha256": "68727515623cd53404e482b4f22a3fd4c3979a736ceaba4e717d982b1640f9a8"
+    },
+    "models/isic-convnext-small/meta.json": {
+      "bytes": 2596,
+      "sha256": "6654bf1d16c2f3a48179ad10069669095b75c5badbaf127156c8931a95c83a84"
+    },
+    "models/isic-convnext-tiny/best.pt": {
+      "bytes": 111359967,
+      "sha256": "4d5d659645e3789fcb28a047798f2036f08248840697abdbd7580acb0534fb96"
+    },
+    "models/isic-convnext-tiny/calibration.json": {
+      "bytes": 366,
+      "sha256": "9f6796fa46089dceb7ba27c42f6c26e75c920bdbc84bd0540a674564c0744143"
+    },
+    "models/isic-convnext-tiny/meta.json": {
+      "bytes": 2596,
+      "sha256": "11f2087c27ec08931c89eedf87368b7e12b3208649da1920f928eb3871c8b03e"
+    },
     "models/isic-efficientnet-b4/best.pt": {
       "bytes": 70963747,
       "sha256": "46b9780e3242298b6967ca2fc2f89dbca8dbefe312c85ac874512a02561f180c"
@@ -171,8 +203,8 @@
       "sha256": "9c11a4a63c20d7c492e9a7dd233e6bf8936d5c1ef7d448f9a6f41bacf4693009"
     },
     "models/isic-vit-b16/calibration.json": {
-      "bytes": 361,
-      "sha256": "d3d1849d63551ba4e0e2dd323c5fbe8c01aecbec467445682b2f6587fec74703"
+      "bytes": 358,
+      "sha256": "87d6482af64ee2c5a77d136a26633537d7a5f31674c6657bd3a605bb2a2c27c5"
     },
     "models/isic-vit-b16/meta.json": {
       "bytes": 1069,

@@ -2,21 +2,31 @@
 
 Build script, not a manifest tool: it produces `models/isic-<arch>/`
 checkpoints that the thin wrappers (`tools/isic_*.py`) serve through the
-uniform CLI contract. Trains on the 7 covered ISIC classes (MEL, NV, BCC,
-AK, BKL, DF, VASC); SCC is out of coverage and excluded, matching
-control.schemas.
+uniform CLI contract. Trains on all eight ISIC2019 diagnoses (MEL, NV,
+BCC, AK, BKL, DF, VASC, SCC), matching control.schemas. UNK is not a
+diagnosis and is excluded.
 
 Splits come from control.eval.split_for_training: held-out is never
 touched, temperature fitting gets its own disjoint slice, and validation
 drives checkpoint selection. ImageNet weights are the only pretraining.
 
+Architectures: ImageNet-1K initialization from torchvision. The modern
+backbones (convnext_tiny/small, swin_t) use TrivialAugmentWide, random
+erasing and a 0.999 weight EMA; the original ResNet/EfficientNet/ViT
+entries still train with the same pipeline for reproducibility.
+
 Usage:
+  .venv/bin/python tools/train_isic.py --arch convnext_tiny --epochs 12 \
+      --size 288 --lr 2e-4 --melanoma-weight 2.0
+  .venv/bin/python tools/train_isic.py --arch convnext_small --epochs 12 \
+      --size 288 --lr 1.5e-4 --melanoma-weight 2.0
   .venv/bin/python tools/train_isic.py --arch efficientnet_b4 --epochs 4
   .venv/bin/python tools/train_isic.py --arch resnet50 --epochs 4
   .venv/bin/python tools/train_isic.py --arch vit_b_16 --epochs 4
 """
 
 import argparse
+import copy
 import json
 import math
 import random
@@ -41,17 +51,30 @@ CLASSES = list(HAM10000_CLASSES)
 CLASS_TO_IDX = {name: i for i, name in enumerate(CLASSES)}
 
 ARCHS = {
+    "efficientnet_b3": (models.efficientnet_b3, 32),
     "efficientnet_b4": (models.efficientnet_b4, 32),
     "resnet50": (models.resnet50, 32),
     "vit_b_16": (models.vit_b_16, 24),
+    "convnext_tiny": (models.convnext_tiny, 32),
+    "convnext_small": (models.convnext_small, 16),
+    "swin_t": (models.swin_t, 24),
 }
+
+# Architectures whose ImageNet initialization is a modern (2022+) recipe;
+# these are the pretrained models the retrain tier uses to lift accuracy
+# above the older ResNet/EfficientNet-B4 baselines.
+MODERN_ARCHS = ("convnext_tiny", "convnext_small", "swin_t")
 
 # Output directories match the manifest/tool names (kebab-case), not the
 # torchvision architecture identifiers.
 ARCH_DIRS = {
+    "efficientnet_b3": "isic-efficientnet-b3",
     "efficientnet_b4": "isic-efficientnet-b4",
     "resnet50": "isic-resnet50",
     "vit_b_16": "isic-vit-b16",
+    "convnext_tiny": "isic-convnext-tiny",
+    "convnext_small": "isic-convnext-small",
+    "swin_t": "isic-swin-t",
 }
 
 
@@ -72,26 +95,35 @@ class SkinDataset(Dataset):
 def build_model(arch: str, num_classes: int = len(CLASSES)) -> nn.Module:
     factory, _ = ARCHS[arch]
     model = factory(weights="IMAGENET1K_V1")
-    if arch == "efficientnet_b4":
+    if arch.startswith("efficientnet"):
         model.classifier[1] = nn.Linear(model.classifier[1].in_features,
                                         num_classes)
-    elif arch == "resnet50":
+    elif arch.startswith("resnet"):
         model.fc = nn.Linear(model.fc.in_features, num_classes)
-    elif arch == "vit_b_16":
+    elif arch.startswith("vit"):
         model.heads.head = nn.Linear(model.heads.head.in_features,
                                      num_classes)
+    elif arch.startswith("convnext"):
+        model.classifier[2] = nn.Linear(model.classifier[2].in_features,
+                                        num_classes)
+    elif arch.startswith("swin"):
+        model.head = nn.Linear(model.head.in_features, num_classes)
     return model
 
 
 def transforms_for(size: int):
+    # TrivialAugmentWide + RandomErasing replace the earlier fixed
+    # rotation/jitter stack: both are stronger, data-driven augmentation
+    # policies that consistently help dermoscopy fine-tunes, and neither
+    # can invert lesion colours (which would corrupt class evidence).
     train_tf = transforms.Compose([
-        transforms.RandomResizedCrop(size, scale=(0.65, 1.0),
-                                     ratio=(0.8, 1.25)),
+        transforms.RandomResizedCrop(size, scale=(0.60, 1.0),
+                                     ratio=(0.75, 1.33)),
         transforms.RandomHorizontalFlip(),
         transforms.RandomVerticalFlip(),
-        transforms.RandomRotation(20),
-        transforms.ColorJitter(0.15, 0.15, 0.1, 0.02),
+        transforms.TrivialAugmentWide(),
         transforms.ToTensor(),
+        transforms.RandomErasing(p=0.25, scale=(0.02, 0.15), value=0),
         transforms.Normalize([0.485, 0.456, 0.406],
                              [0.229, 0.224, 0.225]),
     ])
@@ -102,6 +134,29 @@ def transforms_for(size: int):
                              [0.229, 0.224, 0.225]),
     ])
     return train_tf, eval_tf
+
+
+class ModelEMA:
+    """Exponential moving average of the weights.
+
+    Dermoscopy fine-tunes are short and noisy (25k images, 8 classes);
+    an EMA copy is a cheap, reliable accuracy stabilizer and also smooths
+    the checkpoint that the calibration split later sees.
+    """
+
+    def __init__(self, model: nn.Module, decay: float):
+        self.decay = decay
+        self.module = copy.deepcopy(model).eval()
+        for parameter in self.module.parameters():
+            parameter.requires_grad_(False)
+
+    @torch.no_grad()
+    def update(self, model: nn.Module) -> None:
+        for averaged, current in zip(self.module.state_dict().values(),
+                                     model.state_dict().values()):
+            if averaged.dtype.is_floating_point:
+                averaged.mul_(self.decay).add_(current.detach(),
+                                               alpha=1.0 - self.decay)
 
 
 @torch.no_grad()
@@ -162,6 +217,8 @@ def main() -> int:
     parser.add_argument("--select", choices=("accuracy", "sensitivity"),
                         default="sensitivity",
                         help="Checkpoint score: 0.5*acc + 0.5*melanoma recall.")
+    parser.add_argument("--ema-decay", type=float, default=0.999,
+                        help="Weight-EMA decay (0 disables the EMA copy).")
     parser.add_argument("--out", default="")
     args = parser.parse_args()
 
@@ -190,6 +247,7 @@ def main() -> int:
 
     device = torch.device("cuda")
     model = build_model(args.arch).to(device)
+    ema = ModelEMA(model, args.ema_decay) if args.ema_decay > 0 else None
     criterion = nn.CrossEntropyLoss(
         weight=class_weights(train_cases, args.melanoma_weight).to(device),
         label_smoothing=0.05)
@@ -220,12 +278,15 @@ def main() -> int:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
             optimizer.step()
             scheduler.step()
+            if ema is not None:
+                ema.update(model)
             running += float(loss) * labels.size(0)
             seen += labels.size(0)
             if step % 50 == 0:
                 print(f"  epoch {epoch} step {step}/{steps_per_epoch} "
                       f"loss={running / seen:.4f}", flush=True)
-        val_acc, val_mel, val_loss = evaluate(model, val_loader, device)
+        eval_model = ema.module if ema is not None else model
+        val_acc, val_mel, val_loss = evaluate(eval_model, val_loader, device)
         elapsed = time.time() - started
         score = (0.5 * val_acc + 0.5 * val_mel
                  if args.select == "sensitivity" else val_acc)
@@ -241,8 +302,9 @@ def main() -> int:
               f"({elapsed / 60:.1f} min)", flush=True)
         if score > best_score:
             best_score, best_acc, best_mel = score, val_acc, val_mel
-            torch.save({"model": model.state_dict(), "arch": args.arch,
-                        "classes": CLASSES, "size": args.size},
+            torch.save({"model": eval_model.state_dict(), "arch": args.arch,
+                        "classes": CLASSES, "size": args.size,
+                        "ema": ema is not None, "ema_decay": args.ema_decay},
                        out_dir / "best.pt")
     meta = {
         "arch": args.arch,
@@ -256,6 +318,7 @@ def main() -> int:
         "heldout_n": len(heldout),
         "melanoma_weight": args.melanoma_weight,
         "select": args.select,
+        "ema_decay": args.ema_decay,
         "best_val_accuracy": round(best_acc, 4),
         "best_val_melanoma_recall": round(best_mel, 4),
         "best_select_score": round(best_score, 4),

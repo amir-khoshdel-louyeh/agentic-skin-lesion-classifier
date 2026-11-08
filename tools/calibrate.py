@@ -273,6 +273,9 @@ def summarize(results: dict[str, dict]) -> str:
              f"Gate: n >= {MIN_N}, accuracy >= {MIN_ACCURACY}, "
              f"ECE <= {MAX_ECE}, melanoma recall >= {MIN_MELANOMA_RECALL}. "
              "Tools that fail stay out of the pool.", "",
+             "SCC was added on 2026-11-21. Legacy 7-class checkpoints "
+             "cannot predict it: their SCC recall is 0.00 and their "
+             "headline metrics were measured before the class existed.", "",
              "| tool | n | accuracy | balanced acc | ECE | MEL recall | "
              "gate |",
              "|------|---|----------|--------------|-----|------------|------|"]
@@ -287,8 +290,11 @@ def summarize(results: dict[str, dict]) -> str:
     lines += ["", "## Per-class recall", ""]
     for name, payload in results.items():
         m = payload["metrics"]
+        # Legacy 7-class records have no SCC row; report it as 0 rather
+        # than dropping the column (the tool genuinely cannot predict it).
         detail = ", ".join(
-            f"{c.split()[0].lower()} {m['per_class'][c]['recall']:.2f}"
+            f"{c.split()[0].lower()} "
+            f"{m['per_class'].get(c, {}).get('recall', 0.0):.2f}"
             for c in CLASSES)
         lines.append(f"- **{name}** ({'PASS' if payload['gate']['passed'] else 'FAIL'}): {detail}")
     failed = {n: p["gate"]["reasons"] for n, p in results.items()

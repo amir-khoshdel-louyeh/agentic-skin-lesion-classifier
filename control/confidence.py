@@ -7,7 +7,7 @@ disagreement flag. Numbers still come from re-executed tool output, not
 the LLM.
 
 Retired here: the earlier Brio-style *closed-set LLM re-query* (ask the
-agent for 7-class probabilities via logprobs). It was never wired into
+agent for per-class probabilities via logprobs). It was never wired into
 a round and would reintroduce LLM-authored numbers, which the
 single-writer protocol forbids, so the unused prompt builder is gone.
 """
@@ -15,7 +15,7 @@ single-writer protocol forbids, so the unused prompt builder is gone.
 import math
 import os
 
-DEFAULT_ENTROPY_THRESHOLD = 0.9  # nats; max ln(7) ~= 1.95
+DEFAULT_ENTROPY_THRESHOLD = 0.9  # nats; max ln(8) ~= 2.08
 
 # The doctor file's `entropy_threshold` used to be print-only: every tool
 # hardcoded the default, so a physician's edit changed the report text and

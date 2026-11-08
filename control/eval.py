@@ -1,7 +1,7 @@
 """Ground-truth scoring harness (Phase 2, split discipline Phase 10).
 
 Maps local ISIC2019 images to labels via the HAM10000 training CSV,
-using the same 7 class names as control.schemas. `heldout_split()` is
+using the same 8 class names as control.schemas (SCC included). `heldout_split()` is
 the ONLY honest evaluation split: stratified, seeded, disjoint from the
 fit pool, and excluding the 24 prompt demo images (which live inside the
 training table, so measuring on them is optimistic).
@@ -16,6 +16,13 @@ import yaml
 
 from control.paths import ROOT_DIR
 from control.schemas import HAM10000_CLASSES
+
+# Splits are built in this order. The seven legacy classes stay in their
+# original alphabetical order so their seeded membership is byte-identical;
+# SCC is appended so adding it cannot reshuffle an earlier class.
+SPLIT_ORDER = tuple(
+    c for c in sorted(HAM10000_CLASSES) if c != "Squamous cell carcinoma"
+) + ("Squamous cell carcinoma",)
 
 HELDOUT_SEED = 42
 HELDOUT_PER_CLASS = 25
@@ -69,6 +76,7 @@ DX_TO_CLASS = {
     "BKL": "Benign keratosis",
     "DF": "Dermatofibroma",
     "VASC": "Vascular lesions",
+    "SCC": "Squamous cell carcinoma",
 }
 
 
@@ -152,8 +160,9 @@ def heldout_split(
     """Stratified (stem, label) split: (fit_pool, heldout).
 
     Deterministic in `seed`. Held-out takes `per_class` stems per class;
-    prompt demo stems never enter the fit pool. SCC/UNK-only rows have no
-    7-class label and are excluded from both (out-of-coverage, §10.3).
+    prompt demo stems never enter the fit pool. UNK rows have no diagnosis
+    and are excluded from both. Classes are visited in schema order, with
+    SCC last, so adding it leaves every earlier class's split unchanged.
     """
     gt = load_ground_truth(root)
     demo_stems = prompt_stems(root)
@@ -167,8 +176,10 @@ def heldout_split(
     rng = random.Random(seed)
     heldout: list[tuple[str, str]] = []
     fit: list[tuple[str, str]] = []
-    for label in sorted(by_class):
-        stems = sorted(by_class[label])
+    for label in SPLIT_ORDER:
+        stems = sorted(by_class.get(label, []))
+        if not stems:
+            continue
         rng.shuffle(stems)
         take = min(per_class, len(stems))
         heldout += [(s, label) for s in stems[:take]]
@@ -202,8 +213,10 @@ def split_for_training(
     train: list[tuple[str, str]] = []
     calibration: list[tuple[str, str]] = []
     val: list[tuple[str, str]] = []
-    for label in sorted(by_class):
-        stems = sorted(by_class[label])
+    for label in SPLIT_ORDER:
+        stems = sorted(by_class.get(label, []))
+        if not stems:
+            continue
         rng.shuffle(stems)
         val += [(s, label) for s in stems[:val_per_class]]
         calibration += [(s, label)

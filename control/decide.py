@@ -2,9 +2,10 @@
 
 Rules (locked layer, not doctor-editable):
 - Only receipted verdicts count (command + exit_code 0 + known class).
-- ANY melanoma vote at/above threshold, ANY tool borderline flag, ANY
-  confidence below the confidence floor, or an unresolved quality flag
-  forces "suspicious — refer to physician", never a confident benign.
+- ANY malignant vote (melanoma or SCC) at/above threshold, ANY tool
+  borderline flag, ANY confidence below the confidence floor, or an
+  unresolved quality flag forces "suspicious — refer to physician",
+  never a confident benign.
 - Zero countable verdicts => "inconclusive — no evidence".
 - Otherwise weighted majority wins. One vote per TOOL: re-running the
   same model is not independent confirmation.
@@ -20,7 +21,10 @@ from pathlib import Path
 from control.paths import ROOT_DIR
 from control.schemas import VerdictEnvelope
 
+# Both ISIC2019 malignancies escalate: SCC may never win a majority and
+# end up reported as benign. MALIGNANT_CLASS stays for compatibility.
 MALIGNANT_CLASS = "Melanoma"
+MALIGNANT_CLASSES = (MALIGNANT_CLASS, "Squamous cell carcinoma")
 DECISIONS = ("benign", "suspicious", "inconclusive")
 
 # Referee rules (plan.tmp §7 Part A formula: which rule fired).
@@ -110,7 +114,8 @@ def decide(
     # LLM voice: it may only raise suspicion when no deterministic rule
     # already fired, so Part A always reports a reproducible reason.
     for v in unique:
-        if v.predicted_class == MALIGNANT_CLASS and (v.confidence or 0.0) >= borderline_threshold:
+        if (v.predicted_class in MALIGNANT_CLASSES
+                and (v.confidence or 0.0) >= borderline_threshold):
             return {
                 "decision": "suspicious",
                 "reason": f"malignancy vote ({v.confidence})",
@@ -359,9 +364,10 @@ def build_report(
     else:
         out += ["- Local tools only — no web sources consulted.", ""]
     out += [
-        "Coverage: 7 HAM10000 classes only — squamous cell carcinoma (SCC) "
-        "and other conditions are out of coverage; flat uncertain cases "
-        "are referred, never forced into a near class.",
+        "Coverage: the eight ISIC2019 diagnoses, including squamous cell "
+        "carcinoma (SCC); UNK rows carry no diagnosis and are outside the "
+        "taxonomy. Flat uncertain cases are referred, never forced into a "
+        "near class.",
         "Research use only — not a medical diagnosis.",
         "",
     ]

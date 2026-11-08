@@ -35,9 +35,13 @@ from control.vram import check as vram_check  # noqa: E402
 CLASSES = list(HAM10000_CLASSES)
 
 ARCHS = {
+    "efficientnet_b3": models.efficientnet_b3,
     "efficientnet_b4": models.efficientnet_b4,
     "resnet50": models.resnet50,
     "vit_b_16": models.vit_b_16,
+    "convnext_tiny": models.convnext_tiny,
+    "convnext_small": models.convnext_small,
+    "swin_t": models.swin_t,
 }
 
 
@@ -47,7 +51,7 @@ def fail(message: str) -> int:
 
 
 def build_arch(arch: str, num_classes: int = len(CLASSES)) -> torch.nn.Module:
-    """Same head shape tools/train_isic.py saves (num_classes=7)."""
+    """Same head shape tools/train_isic.py saves (len(CLASSES))."""
     if arch not in ARCHS:
         raise ValueError(f"Unknown arch: {arch}")
     return ARCHS[arch](weights=None, num_classes=num_classes)

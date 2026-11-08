@@ -94,6 +94,8 @@ def test_two_part_checks():
     check("rule-majority", decide(verdicts)["rule"] == "weighted_majority")
     check("rule-malignancy", decide(
         [env("Melanoma", 0.9)])["rule"] == "malignancy_vote")
+    check("rule-malignancy-scc", decide(
+        [env("Squamous cell carcinoma", 0.9)])["rule"] == "malignancy_vote")
     check("rule-borderline", decide(
         [env("Melanoma", 0.5)])["rule"] == "borderline_flag")
     check("rule-critic", decide(

@@ -11,11 +11,11 @@ A local, agent-orchestrated dermoscopy screening workflow: specialised CNN tools
 | | |
 |---|---|
 | **Idea** | Let an LLM agent choose and sequence specialised vision tools, while deterministic code owns the numbers |
-| **Tools** | EfficientNet-B0 (fast), EfficientNet-B4 (balanced), ViT-Large, locally trained 28×28 triage CNN, DermAI |
+| **Tools** | ConvNeXt-Tiny/Small (8-class ISIC2019), EfficientNet-B4, ViT, locally trained 28×28 triage CNN, DermAI |
 | **Orchestration** | Quality → brain loop (up to 7 sessions) → critic → specialists → referee |
 | **Outputs** | Structured JSON, confidence, Markdown report with re-executed receipts |
 | **Tests** | 49 pytest tests: 47 fast deterministic tests, 1 checkpoint integration test, 1 opt-in live contract test |
-| **Verified here** | 49-test suite passes on 2026-11-17, including the checkpoint-backed integration tier and the opt-in live tier; a bounded live `qwen3:8b` round produced two control-side receipts and a `suspicious` decision (borderline Dermatofibroma 0.5594); no clinical validation |
+| **Verified here** | 49-test suite passes on 2026-11-21 (47 fast tests); the calibration pool holds four ISIC2019 models — ConvNeXt-Tiny 0.8250, ConvNeXt-Small 0.8292, ViT 0.7000 and ResNet-50 0.6343 held-out accuracy, all clearing the 0.90 melanoma-recall gate; a bounded live `qwen3:8b` round produced two control-side receipts; no clinical validation |
 | **Role** | Solo — agent design, tool contracts, orchestration, reporting |
 
 ## Overview
@@ -66,6 +66,7 @@ A full end-to-end recording is available as [`assets/system-demonstration.gif`](
 | Fast screening | EfficientNet-B0 | Low-latency first pass |
 | Balanced screening | EfficientNet-B4 | Accuracy/confidence trade-off |
 | High-capacity | ViT-Large | Difficult or ambiguous cases |
+| Modern backbones | ConvNeXt-Tiny / ConvNeXt-Small | Retrained on the full ISIC2019 split at 288 px over all eight diagnoses, SCC included; both clear the strict melanoma gate |
 | Triage CNN | Compact 28×28 PyTorch CNN | Locally trained seven-class baseline |
 | DermAI | CNN baseline | Independent second opinion |
 | VLM | Qwen2-VL | **Rejected after benchmarking** — retained for reference only |
@@ -119,7 +120,7 @@ cp -al ../DataSet/. dataset/ISIC2019_full/
 .venv/bin/python tools/train_triage_model.py --max-per-class 2500 --epochs 8
 ```
 
-The trainer writes `models/derm-cnn/model.py`, `labels.json`, `model.pth`, `calibration.json` and `metrics.json`. It excludes SCC because the tool's `ISIC_TO_CLASS` contract has no SCC mapping. The fitted calibration is read by `tools/ham10000_cnn.py`.
+The trainer writes `models/derm-cnn/model.py`, `labels.json`, `model.pth`, `calibration.json` and `metrics.json`; it keeps the legacy seven-class label map. The modern ConvNeXt tools trained by `tools/train_isic.py` cover all eight ISIC2019 diagnoses, including SCC; UNK carries no diagnosis and is excluded. The fitted calibration is read by `tools/ham10000_cnn.py`.
 
 ## Verification
 
@@ -131,6 +132,7 @@ The trainer writes `models/derm-cnn/model.py`, `labels.json`, `model.pth`, `cali
 - The active triage checkpoint is the best archived fine-tuned model (`models/derm-cnn-ft/skin_ft.pt`, T=1.25), measured on the 175-case held-out split: **accuracy 0.6514**, melanoma recall 0.76, ECE 0.0983. The compact local rebuild path (`tools/train_triage_model.py`, 8 epochs, seed 42) scored only 0.4124 validation accuracy and is not the active checkpoint.
 - `tools/ham10000_cnn.py --image dataset/ISIC2019_test/ISIC_0000002.jpg` returned `status: success` with `Melanoma` at `confidence_score 0.7095`, proving the fine-tuned label/checkpoint contract loads.
 - `isic-efficientnet-b4`, `isic-vit` and `isic-resnet50` checkpoints are now present; the newly restored classifiers smoke-tested successfully. The best archived checkpoints were merged into `models/` and the old app copy was removed.
+- The eight-class ConvNeXt retrain (2026-11-21) adds SCC to the taxonomy and scores on the 240-case held-out split: **Tiny 0.8250** accuracy (ECE 0.0594, MEL recall 0.90, SCC recall 0.767) and **Small 0.8292** (ECE 0.0595, MEL recall 0.90, SCC recall 0.700); both pass the gate. On the official 6,191-image test partition they score 0.7261 / 0.7283 accuracy (SCC recall 0.449 / 0.461). Research evidence only, not a clinical result.
 - `.venv/bin/python -m pytest tests -q` runs the fast tier and reports **47 passed** (integration and live tests deselected). `RUN_LIVE_TESTS=1 .venv/bin/python -m pytest -m live -q` runs the opt-in live contract test. The checkpoint-backed receipt test uses the local triage checkpoint; no fast test starts a model.
 
 ## Tests

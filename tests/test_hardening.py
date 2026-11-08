@@ -236,6 +236,15 @@ def test_hardening_checks():
     check("part-a-distinct-tools", "distinct tools" in part_a, part_a[:600])
 
     # 6. Integration: the tool's own flags (not the agent's) become the receipt.
+    # Pool membership is calibration-driven and changes between retrains (the
+    # triage CNN sits below the 0.90 melanoma bar as of 2026-11-21).
+    # tests/test_receipt_guard covers gate rejection, so pin the pool here:
+    # this section tests receipt FLAGS, not which tool currently passes.
+    import orchestrator  # noqa: E402
+
+    _real_pool = orchestrator.diagnostic_pool
+    orchestrator.diagnostic_pool = lambda _manifest: ["ham10000-cnn",
+                                                      "isic-vit"]
     record_real = {"image_path": "dataset/ISIC2019_test/ISIC_0000000.jpg",
                    "metadata": {}}
     claimed = VerdictEnvelope(
@@ -277,6 +286,7 @@ def test_hardening_checks():
     check("receipts-one-row-per-tool",
           len(rows) == 2 and {row.command.split()[1] for row in rows} == {
               "tools/ham10000_cnn.py", "tools/isic_vit.py"}, str(rows))
+    orchestrator.diagnostic_pool = _real_pool
 
     # 7. JSON extraction stops at the first complete object (a reply with a
     # second object or trailing prose used to lose the whole verdict).

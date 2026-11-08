@@ -10,6 +10,9 @@ from pydantic import (BaseModel, ConfigDict, Field, StrictBool, StrictFloat,
                       StrictInt, StrictStr, model_validator)
 
 
+# The eight ISIC2019 diagnoses. SCC was added on 2026-11-21; it is
+# appended so the legacy 7-class checkpoints keep their label indices
+# 0..6. UNK is not a diagnosis and stays out of the taxonomy.
 HAM10000_CLASSES: tuple[str, ...] = (
     "Actinic keratoses",
     "Basal cell carcinoma",
@@ -18,7 +21,9 @@ HAM10000_CLASSES: tuple[str, ...] = (
     "Melanoma",
     "Melanocytic nevi",
     "Vascular lesions",
+    "Squamous cell carcinoma",
 )
+MAX_CLASS_INDEX = len(HAM10000_CLASSES) - 1
 
 UncertaintyFlag = Literal["borderline", "no_evidence", "tool_failed", "disagreement"]
 
@@ -39,7 +44,8 @@ class ToolResult(BaseModel):
     tool: StrictStr | None = None
     disease_name: StrictStr | None = None
     confidence_score: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
-    predicted_class_index: StrictInt | None = Field(default=None, ge=0, le=6)
+    predicted_class_index: StrictInt | None = Field(
+        default=None, ge=0, le=MAX_CLASS_INDEX)
     uncertainty_flags: list[StrictStr] = Field(default_factory=list)
     quality_pass: StrictBool | None = None
     metrics: dict[str, StrictInt | StrictFloat] | None = None

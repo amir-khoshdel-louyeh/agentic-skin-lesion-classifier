@@ -38,7 +38,7 @@ def test_eval_checks():
             failures.append(name)
 
 
-    # 1. Ground truth: labels use the shared 7-class vocabulary.
+    # 1. Ground truth: labels use the shared 8-class vocabulary.
     truth = load_ground_truth()
     check("ground-truth-nonempty", len(truth) > 1000, str(len(truth)))
     check("ground-truth-classes",

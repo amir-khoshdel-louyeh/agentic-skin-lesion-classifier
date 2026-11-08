@@ -1,0 +1,313 @@
+{
+  "tool": "isic-convnext-tiny",
+  "command": "tools/isic_convnext_tiny.py",
+  "split": "heldout",
+  "split_detail": {
+    "per_class": 30,
+    "n": 240,
+    "failures": 0
+  },
+  "generated_at": "2026-11-21T16:03:59.110053+00:00",
+  "temperature": 0.847,
+  "melanoma_logit_bias": 0.65,
+  "metrics": {
+    "n": 240,
+    "accuracy": 0.825,
+    "balanced_accuracy": 0.825,
+    "mean_confidence": 0.8307,
+    "ece": 0.0594,
+    "mce": 0.3822,
+    "nll": 0.5106,
+    "brier": 0.2562,
+    "per_class": {
+      "Actinic keratoses": {
+        "n": 30,
+        "recall": 0.6333,
+        "precision": 0.7917,
+        "f1": 0.7037
+      },
+      "Basal cell carcinoma": {
+        "n": 30,
+        "recall": 0.9,
+        "precision": 0.8438,
+        "f1": 0.871
+      },
+      "Benign keratosis": {
+        "n": 30,
+        "recall": 0.7,
+        "precision": 0.75,
+        "f1": 0.7241
+      },
+      "Dermatofibroma": {
+        "n": 30,
+        "recall": 0.8667,
+        "precision": 1.0,
+        "f1": 0.9286
+      },
+      "Melanoma": {
+        "n": 30,
+        "recall": 0.9,
+        "precision": 0.6429,
+        "f1": 0.75
+      },
+      "Melanocytic nevi": {
+        "n": 30,
+        "recall": 0.8667,
+        "precision": 0.8125,
+        "f1": 0.8387
+      },
+      "Vascular lesions": {
+        "n": 30,
+        "recall": 0.9667,
+        "precision": 1.0,
+        "f1": 0.9831
+      },
+      "Squamous cell carcinoma": {
+        "n": 30,
+        "recall": 0.7667,
+        "precision": 0.8519,
+        "f1": 0.807
+      }
+    },
+    "reliability_bins": [
+      {
+        "bin": [
+          0.0,
+          0.0667
+        ],
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
+      },
+      {
+        "bin": [
+          0.0667,
+          0.1333
+        ],
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
+      },
+      {
+        "bin": [
+          0.1333,
+          0.2
+        ],
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
+      },
+      {
+        "bin": [
+          0.2,
+          0.2667
+        ],
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
+      },
+      {
+        "bin": [
+          0.2667,
+          0.3333
+        ],
+        "n": 2,
+        "avg_confidence": 0.3194,
+        "accuracy": 0.0
+      },
+      {
+        "bin": [
+          0.3333,
+          0.4
+        ],
+        "n": 3,
+        "avg_confidence": 0.3822,
+        "accuracy": 0.0
+      },
+      {
+        "bin": [
+          0.4,
+          0.4667
+        ],
+        "n": 7,
+        "avg_confidence": 0.4421,
+        "accuracy": 0.4286
+      },
+      {
+        "bin": [
+          0.4667,
+          0.5333
+        ],
+        "n": 13,
+        "avg_confidence": 0.4955,
+        "accuracy": 0.5385
+      },
+      {
+        "bin": [
+          0.5333,
+          0.6
+        ],
+        "n": 14,
+        "avg_confidence": 0.5717,
+        "accuracy": 0.6429
+      },
+      {
+        "bin": [
+          0.6,
+          0.6667
+        ],
+        "n": 11,
+        "avg_confidence": 0.6304,
+        "accuracy": 0.6364
+      },
+      {
+        "bin": [
+          0.6667,
+          0.7333
+        ],
+        "n": 14,
+        "avg_confidence": 0.7056,
+        "accuracy": 0.9286
+      },
+      {
+        "bin": [
+          0.7333,
+          0.8
+        ],
+        "n": 12,
+        "avg_confidence": 0.7633,
+        "accuracy": 0.4167
+      },
+      {
+        "bin": [
+          0.8,
+          0.8667
+        ],
+        "n": 17,
+        "avg_confidence": 0.8411,
+        "accuracy": 0.9412
+      },
+      {
+        "bin": [
+          0.8667,
+          0.9333
+        ],
+        "n": 47,
+        "avg_confidence": 0.8998,
+        "accuracy": 0.8723
+      },
+      {
+        "bin": [
+          0.9333,
+          1.0
+        ],
+        "n": 100,
+        "avg_confidence": 0.9748,
+        "accuracy": 0.97
+      }
+    ],
+    "confusion_matrix": {
+      "classes": [
+        "Actinic keratoses",
+        "Basal cell carcinoma",
+        "Benign keratosis",
+        "Dermatofibroma",
+        "Melanoma",
+        "Melanocytic nevi",
+        "Vascular lesions",
+        "Squamous cell carcinoma"
+      ],
+      "rows_truth": [
+        [
+          19,
+          3,
+          4,
+          0,
+          3,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          27,
+          0,
+          0,
+          1,
+          0,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          21,
+          0,
+          4,
+          0,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          1,
+          26,
+          1,
+          2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          27,
+          3,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          1,
+          0,
+          3,
+          26,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          29,
+          0
+        ],
+        [
+          1,
+          2,
+          1,
+          0,
+          2,
+          1,
+          0,
+          23
+        ]
+      ]
+    }
+  },
+  "gate": {
+    "passed": true,
+    "reasons": [],
+    "min_accuracy": 0.6,
+    "max_ece": 0.1,
+    "min_melanoma_recall": 0.9,
+    "min_n": 150
+  },
+  "failure_samples": []
+}
