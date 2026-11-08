@@ -156,8 +156,8 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
-    # calibration/SUMMARY.md: acc 0.5486, ECE 0.1019, MEL recall 1.00
-    # — FAILS accuracy and ECE, so it stays out of the pool.
+    # 8-class retrain (2026-11-22): acc 0.6542, ECE 0.0956, MEL 0.9667,
+    # SCC 0.6333 — PASS. See calibration/SUMMARY.md.
     calibrated: true
     vram_budget_gb: 1.5
     tier: tier2_mid

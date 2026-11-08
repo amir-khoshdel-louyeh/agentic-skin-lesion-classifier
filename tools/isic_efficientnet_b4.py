@@ -1,9 +1,9 @@
-"""EfficientNet-B4 fine-tuned locally on ISIC2019 (7 ISIC classes).
+"""EfficientNet-B4 fine-tuned locally on ISIC2019 (all 8 classes, incl. SCC).
 
 Weights: models/isic-efficientnet-b4/best.pt, built by
 tools/train_isic.py from ImageNet initialization on the train split of
 control.eval.split_for_training. No API, no LLM. Uniform JSON contract;
-temperature from models/isic-efficientnet-b4/calibration.json.
+sensitivity calibration from models/isic-efficientnet-b4/calibration.json.
 """
 
 import sys
@@ -21,5 +21,5 @@ if __name__ == "__main__":
         model_dir_name="isic-efficientnet-b4",
         tier="tier2_mid",
         vram_gb=1.5,
-        description="EfficientNet-B4 ISIC2019 7-class classifier.",
+        description="EfficientNet-B4 ISIC2019 8-class classifier (incl. SCC).",
     ))
