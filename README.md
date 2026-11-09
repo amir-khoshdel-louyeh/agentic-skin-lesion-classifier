@@ -111,6 +111,14 @@ done
 
 Reports are written to `report/` (git-ignored per-round artefacts). Design notes are in `proposal.tmp` and `plan.tmp`; the tool contract is `tools/manifest.yaml`.
 
+### Desktop GUI
+
+```bash
+.venv/bin/python gui.py
+```
+
+The GUI has two working surfaces. **Main** lists the 24 demo cases and can add any local image with patient metadata (patient id, age, sex, anatomical site); added cases persist in `report/gui_custom_cases.json` and run through the same chain, with live stage avatars, the grounded Q&A box, a careful route, redo and report opening. **Doctor metrics** edits the three physician thresholds (`borderline_threshold`, `confidence_threshold`, `entropy_threshold`) for every role in `prompts/*.doctor.md`. Saves go through the same validation as `main.py --doctor-check`: bounds 0.60–0.90 and only-more-cautious edits from the factory defaults, so raising a floor or lowering the entropy gate means more referrals. Model calibration files (temperature, melanoma bias) are hash-locked by `artifacts/manifest.json` and remain read-only; refit and regenerate the manifest deliberately.
+
 ### Dataset and local triage model
 
 The original development weights were never committed (`models/` is git-ignored), so the following rebuilds the eight-class fast-tier checkpoint from the local ISIC 2019 tree:
