@@ -1,19 +1,25 @@
 """High tier: 8-class fast-CNN + multimodal fusion ensemble.
 
-Both members are local ISIC2019 fine-tunes over all eight diagnoses
-(SCC included), so the averaged distribution covers the full taxonomy.
-Members run SEQUENTIALLY (load -> infer -> release each). The verdict is
-gated by closed-set entropy (control/confidence.py); a gated or
-disagreeing result carries uncertainty_flags, which forces
-"suspicious — refer" in control/decide.py by design.
+Both members are local ISIC2019 8-class models (SCC included). Their
+averaged distribution is temperature-scaled with
+`models/ensemble-high/calibration.json`, fitted by
+`tools/fit_temperature.py` on the calibration split, so the high tier has
+its own ECE and melanoma-sensitivity control instead of inheriting the
+scale of either member. Members run SEQUENTIALLY (load -> infer -> release
+each). The verdict is gated by closed-set entropy
+(control/confidence.py); a gated or disagreeing result carries
+uncertainty_flags, which forces "suspicious — refer" in control/decide.py
+by design.
 
-Weights: models/derm-cnn-8class/best.pt and
-models/multimodal-8class/best.pt (both git-ignored, rebuilt by
-tools/train_extra.py).
+Weights: models/derm-cnn-8class/best.pt,
+models/multimodal-8class/best.pt and models/isic-convnext-tiny/best.pt
+(the frozen fusion backbone). All git-ignored; rebuilt by
+tools/train_extra.py and tools/train_isic.py.
 """
 
 import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -35,11 +41,73 @@ from tools.multimodal_common import MODEL_DIR as MM_DIR  # noqa: E402
 from tools.multimodal_common import probabilities as mm_probabilities  # noqa: E402
 
 VRAM_BUDGET_BYTES = 2 * 1024**3
+ENSEMBLE_DIR = BASE_DIR / "models" / "ensemble-high"
+
+
+def calibration_for(model_dir: Path = ENSEMBLE_DIR) -> tuple[float, float, str]:
+    """Fitted (temperature, melanoma bias) for the averaged distribution."""
+    path = model_dir / "calibration.json"
+    if path.exists():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            temperature = float(payload.get("temperature", 1.0))
+            bias = float(payload.get("melanoma_logit_bias", 0.0))
+            if temperature > 0:
+                return temperature, bias, "calibration.json"
+        except (OSError, ValueError, TypeError):
+            pass
+    return 1.0, 0.0, "default"
 
 
 def fail(message: str) -> int:
     print(json.dumps({"status": "error", "message": message}))
     return 1
+
+
+def member_distributions(image_path: str, metadata: dict | None = None,
+                         device=None) -> dict[str, dict[str, float]]:
+    """Calibrated per-member class distributions (sequential loads)."""
+    device = device or _device()
+    metadata = metadata or {}
+    return {
+        "ham10000-cnn": cnn_probabilities(image_path, device),
+        "multimodal-fusion": mm_probabilities(image_path, metadata, device),
+    }
+
+
+def _device():
+    import torch
+
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def combine(dists: dict[str, dict[str, float]], temperature: float = 1.0,
+            melanoma_bias: float = 0.0) -> dict[str, float]:
+    """Probability mean, then ensemble temperature + melanoma bias."""
+    classes = list(HAM10000_CLASSES)
+    count = max(len(dists), 1)
+    avg = {c: sum(d.get(c, 0.0) for d in dists.values()) / count
+           for c in classes}
+    mel = classes.index("Melanoma")
+    logits = [math.log(max(avg[c], 1e-12)) for c in classes]
+    logits[mel] += melanoma_bias
+    scaled = [value / max(temperature, 1e-6) for value in logits]
+    top = max(scaled)
+    norm = top + math.log(sum(math.exp(v - top) for v in scaled))
+    return {c: math.exp(scaled[i] - norm) for i, c in enumerate(classes)}
+
+
+def probabilities(image_path: str, metadata: dict | None = None,
+                  device=None, temperature: float | None = None,
+                  melanoma_bias: float | None = None) -> dict[str, float]:
+    """Class distribution in-process (high-tier calibration fits)."""
+    if temperature is None or melanoma_bias is None:
+        fitted_t, fitted_bias, _ = calibration_for()
+        temperature = fitted_t if temperature is None else temperature
+        melanoma_bias = (fitted_bias if melanoma_bias is None
+                         else melanoma_bias)
+    return combine(member_distributions(image_path, metadata, device),
+                   temperature, melanoma_bias)
 
 
 def main(tool_name: str = "ensemble-high", tier: str = "tier3_high",
@@ -74,19 +142,18 @@ def main(tool_name: str = "ensemble-high", tier: str = "tier3_high",
     except ImportError:
         return fail("torch is not installed.")
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = _device()
     vram_before = (torch.cuda.memory_allocated(device)
                    if device.type == "cuda" else 0)
     try:
-        # Sequential: member A fully released before B loads.
-        dist_a = cnn_probabilities(args.image_path, device)
-        dist_b = mm_probabilities(args.image_path, metadata, device)
+        dists = member_distributions(args.image_path, metadata, device)
+        temperature, bias, source = calibration_for()
+        avg = combine(dists, temperature, bias)
         classes = list(HAM10000_CLASSES)
-        avg = {c: round((dist_a.get(c, 0.0) + dist_b.get(c, 0.0)) / 2.0, 4)
-               for c in classes}
         gate = entropy_gate(avg, entropy_threshold=env_entropy_threshold())
-        top_a = max(dist_a, key=dist_a.get)
-        top_b = max(dist_b, key=dist_b.get)
+        top_a = max(dists["ham10000-cnn"], key=dists["ham10000-cnn"].get)
+        top_b = max(dists["multimodal-fusion"],
+                    key=dists["multimodal-fusion"].get)
         members_agree = top_a == top_b
         flags = list(gate["uncertainty_flags"])
         if not members_agree and "disagreement" not in flags:
@@ -103,11 +170,16 @@ def main(tool_name: str = "ensemble-high", tier: str = "tier3_high",
                                     for k, v in sorted(avg.items())},
             "entropy": gate["entropy"],
             "entropy_threshold": env_entropy_threshold(),
+            "temperature": temperature,
+            "melanoma_logit_bias": bias,
+            "temperature_source": source,
             "members": {
-                "ham10000-cnn": {"class": top_a,
-                                 "confidence": round(dist_a[top_a], 4)},
-                "multimodal-fusion": {"class": top_b,
-                                      "confidence": round(dist_b[top_b], 4)},
+                "ham10000-cnn": {
+                    "class": top_a,
+                    "confidence": round(dists["ham10000-cnn"][top_a], 4)},
+                "multimodal-fusion": {
+                    "class": top_b,
+                    "confidence": round(dists["multimodal-fusion"][top_b], 4)},
                 "agree": members_agree,
             },
             "uncertainty_flags": flags,

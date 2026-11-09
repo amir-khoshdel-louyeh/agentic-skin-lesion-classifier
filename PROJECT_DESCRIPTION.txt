@@ -259,7 +259,8 @@ Design principle:
                       locally on ISIC2019 (8 classes incl. SCC; rebuilt
                       2026-11-22)
   dermai-b0           EfficientNet-B0, 8-class ISIC2019 (local retrain)
-  multimodal-fusion   Cross-attention fusion of image + metadata
+  multimodal-fusion   Frozen ConvNeXt-Tiny features + clinical metadata
+                      (lightweight MLP head)
   ensemble-high       CNN + multimodal ensemble
   drdiag-vlm          Qwen2-VL (VLM; EXCLUDED from the voting pool)
   vlm-ollama          qwen3-vl via Ollama (EXCLUDED from the voting pool)
@@ -332,10 +333,15 @@ source of residual error.
     ham10000-cnn         accuracy 0.7000, ECE 0.0864, MEL recall 0.9667,
                          SCC recall 0.6000
 
-  FAIL (blocked from the voting pool):
-    multimodal-fusion    accuracy 0.3833, ECE 0.1177, MEL recall 0.8667
-    ensemble-high        accuracy 0.6917, ECE 0.1509, MEL recall 0.9667
-    skin-lesion-high     accuracy 0.6625, ECE 0.1492, MEL recall 0.9667
+    multimodal-fusion    accuracy 0.8375, ECE 0.0582, MEL recall 0.9667,
+                         SCC recall 0.8000
+    ensemble-high        accuracy 0.8167, ECE 0.0523, MEL recall 0.9667,
+                         SCC recall 0.8000
+    skin-lesion-high     accuracy 0.7667, ECE 0.0647, MEL recall 0.9667,
+                         SCC recall 0.8000
+
+  FAIL (blocked from the voting pool): none — every diagnostic record
+  clears the gate. SCC recall is reported (0.47-0.80) but not yet gated.
 
   Every diagnostic tool is now trained on all eight classes. On the
   independent official test partition (6,191 eight-class rows), the
@@ -508,8 +514,7 @@ Known remaining engineering issues (tracked in freebuff.tmp, 14 findings):
     [x] No known open crash-level bugs in the main chain
 
   What is NOT yet complete
-    [x] Seven ISIC2019 checkpoints pass the strict gate; fusion and
-        ensemble still fail on accuracy/ECE
+    [x] All eleven diagnostic records pass the strict gate
     [ ] Residual classification errors remain (expected at this stage)
     [ ] SCC sensitivity is reported but not yet gated (0.20-0.77 across
         all tools; 0.47-0.70 among the passing models)
@@ -530,9 +535,8 @@ Known remaining engineering issues (tracked in freebuff.tmp, 14 findings):
 13. FUTURE WORK
 --------------------------------------------------------------------------------
 
-  F1. Lift the fusion/ensemble tiers above the gate (their from-scratch
-      cross-attention head is the remaining weak link), and add an
-      explicit SCC-recall gate once the 8-class models clear it.
+  F1. Add an explicit SCC-recall gate (currently 0.47-0.80, reported but
+      not gated) and widen held-out evidence beyond 240 cases.
   F2. Add Grad-CAM / attention explainability overlays to reports.
   F3. Optionally serve the pipeline behind FastAPI with authentication.
   F4. Integrate a CI workflow running the 18 test scripts on each push.

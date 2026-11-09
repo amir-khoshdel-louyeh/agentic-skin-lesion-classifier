@@ -7,66 +7,66 @@
     "n": 240,
     "failures": 0
   },
-  "generated_at": "2026-11-22T13:05:01.415157+00:00",
-  "temperature": null,
-  "melanoma_logit_bias": null,
+  "generated_at": "2026-11-22T15:09:43.006025+00:00",
+  "temperature": 0.806,
+  "melanoma_logit_bias": 0.0,
   "metrics": {
     "n": 240,
-    "accuracy": 0.6917,
-    "balanced_accuracy": 0.6917,
-    "mean_confidence": 0.5534,
-    "ece": 0.1509,
-    "mce": 0.749,
-    "nll": 1.0105,
-    "brier": 0.4882,
+    "accuracy": 0.8167,
+    "balanced_accuracy": 0.8167,
+    "mean_confidence": 0.7915,
+    "ece": 0.0523,
+    "mce": 0.2296,
+    "nll": 0.5642,
+    "brier": 0.2752,
     "per_class": {
       "Actinic keratoses": {
         "n": 30,
-        "recall": 0.6,
-        "precision": 0.8571,
-        "f1": 0.7059
+        "recall": 0.7667,
+        "precision": 0.8846,
+        "f1": 0.8214
       },
       "Basal cell carcinoma": {
         "n": 30,
         "recall": 0.8667,
-        "precision": 0.6667,
-        "f1": 0.7536
+        "precision": 0.8125,
+        "f1": 0.8387
       },
       "Benign keratosis": {
         "n": 30,
-        "recall": 0.3667,
-        "precision": 0.7857,
-        "f1": 0.5
+        "recall": 0.7,
+        "precision": 0.875,
+        "f1": 0.7778
       },
       "Dermatofibroma": {
         "n": 30,
-        "recall": 0.6,
-        "precision": 0.9474,
-        "f1": 0.7347
+        "recall": 0.7667,
+        "precision": 0.92,
+        "f1": 0.8364
       },
       "Melanoma": {
         "n": 30,
         "recall": 0.9667,
-        "precision": 0.3671,
-        "f1": 0.5321
+        "precision": 0.5179,
+        "f1": 0.6744
       },
       "Melanocytic nevi": {
         "n": 30,
-        "recall": 0.6667,
-        "precision": 0.8696,
-        "f1": 0.7547
+        "recall": 0.7667,
+        "precision": 0.92,
+        "f1": 0.8364
       },
       "Vascular lesions": {
         "n": 30,
-        "recall": 0.9333,
+        "recall": 0.9,
         "precision": 1.0,
-        "f1": 0.9655
+        "f1": 0.9474
       },
       "Squamous cell carcinoma": {
         "n": 30,
-        "recall": 0.5333,
-        "precision": 0.9412,
-        "f1": 0.6809
+        "recall": 0.8,
+        "precision": 0.96,
+        "f1": 0.8727
       }
     },
     "reliability_bins": [
@@ -102,108 +102,108 @@
           0.2,
           0.2667
         ],
-        "n": 2,
-        "avg_confidence": 0.251,
-        "accuracy": 1.0
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
       },
       {
         "bin": [
           0.2667,
           0.3333
         ],
-        "n": 17,
-        "avg_confidence": 0.3013,
-        "accuracy": 0.4706
+        "n": 0,
+        "avg_confidence": null,
+        "accuracy": null
       },
       {
         "bin": [
           0.3333,
           0.4
         ],
-        "n": 26,
-        "avg_confidence": 0.3687,
-        "accuracy": 0.3846
+        "n": 6,
+        "avg_confidence": 0.3667,
+        "accuracy": 0.5
       },
       {
         "bin": [
           0.4,
           0.4667
         ],
-        "n": 32,
-        "avg_confidence": 0.4338,
-        "accuracy": 0.7188
+        "n": 10,
+        "avg_confidence": 0.4298,
+        "accuracy": 0.5
       },
       {
         "bin": [
           0.4667,
           0.5333
         ],
-        "n": 42,
-        "avg_confidence": 0.4959,
-        "accuracy": 0.7143
+        "n": 28,
+        "avg_confidence": 0.5027,
+        "accuracy": 0.5357
       },
       {
         "bin": [
           0.5333,
           0.6
         ],
-        "n": 40,
-        "avg_confidence": 0.5627,
-        "accuracy": 0.65
+        "n": 11,
+        "avg_confidence": 0.5697,
+        "accuracy": 0.7273
       },
       {
         "bin": [
           0.6,
           0.6667
         ],
-        "n": 24,
-        "avg_confidence": 0.6273,
-        "accuracy": 0.7917
+        "n": 17,
+        "avg_confidence": 0.6347,
+        "accuracy": 0.5882
       },
       {
         "bin": [
           0.6667,
           0.7333
         ],
-        "n": 19,
-        "avg_confidence": 0.695,
-        "accuracy": 0.8947
+        "n": 16,
+        "avg_confidence": 0.6996,
+        "accuracy": 0.75
       },
       {
         "bin": [
           0.7333,
           0.8
         ],
-        "n": 12,
-        "avg_confidence": 0.7639,
-        "accuracy": 0.6667
+        "n": 6,
+        "avg_confidence": 0.7704,
+        "accuracy": 1.0
       },
       {
         "bin": [
           0.8,
           0.8667
         ],
-        "n": 11,
-        "avg_confidence": 0.8342,
-        "accuracy": 0.8182
+        "n": 22,
+        "avg_confidence": 0.836,
+        "accuracy": 0.9545
       },
       {
         "bin": [
           0.8667,
           0.9333
         ],
-        "n": 8,
-        "avg_confidence": 0.8975,
-        "accuracy": 0.875
+        "n": 43,
+        "avg_confidence": 0.8988,
+        "accuracy": 0.907
       },
       {
         "bin": [
           0.9333,
           1.0
         ],
-        "n": 7,
-        "avg_confidence": 0.9454,
-        "accuracy": 1.0
+        "n": 81,
+        "avg_confidence": 0.981,
+        "accuracy": 0.9506
       }
     ],
     "confusion_matrix": {
@@ -219,14 +219,14 @@
       ],
       "rows_truth": [
         [
-          18,
-          3,
+          23,
+          2,
           2,
           1,
-          5,
+          2,
           0,
           0,
-          1
+          0
         ],
         [
           1,
@@ -239,22 +239,22 @@
           0
         ],
         [
-          1,
-          1,
-          11,
-          0,
-          15,
           2,
           0,
-          0
+          21,
+          0,
+          6,
+          0,
+          0,
+          1
         ],
         [
           0,
-          4,
+          1,
           0,
-          18,
-          8,
-          0,
+          23,
+          5,
+          1,
           0,
           0
         ],
@@ -273,39 +273,37 @@
           0,
           0,
           0,
-          10,
-          20,
+          7,
+          23,
           0,
           0
         ],
         [
           0,
+          1,
           0,
+          1,
+          1,
           0,
+          27,
+          0
+        ],
+        [
           0,
           2,
           0,
-          28,
-          0
-        ],
-        [
-          1,
-          5,
+          0,
+          4,
           0,
           0,
-          8,
-          0,
-          0,
-          16
+          24
         ]
       ]
     }
   },
   "gate": {
-    "passed": false,
-    "reasons": [
-      "ece=0.1509 > 0.1"
-    ],
+    "passed": true,
+    "reasons": [],
     "min_accuracy": 0.6,
     "max_ece": 0.1,
     "min_melanoma_recall": 0.9,

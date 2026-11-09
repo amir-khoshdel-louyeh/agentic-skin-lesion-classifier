@@ -6,8 +6,13 @@ logit bias that reaches the target melanoma recall, refits temperature by
 NLL on the adjusted logits, and writes `models/<name>/calibration.json` —
 the file `tools/isic_common.py` reads before serving a prediction.
 
+The high-tier ensemble (models/ensemble-high) has no single checkpoint;
+given a directory without best.pt whose name contains "ensemble" it
+fits the averaged fast+fusion distribution instead.
+
 Usage:
   .venv/bin/python tools/fit_temperature.py --model-dir models/isic-resnet50
+  .venv/bin/python tools/fit_temperature.py --model-dir models/ensemble-high
 """
 
 import argparse
@@ -47,7 +52,7 @@ def build_predictor(model_dir: Path):
         def predict(stem: str, image_path: str):
             return fast_prob(image_path, model_dir=model_dir,
                              temperature=1.0, melanoma_bias=0.0)
-    elif arch == "cross_attention_fusion":
+    elif arch in ("cross_attention_fusion", "convnext_meta_mlp"):
         from tools.multimodal_common import load_metadata
         from tools.multimodal_common import probabilities as mm_prob
 
@@ -66,6 +71,19 @@ def build_predictor(model_dir: Path):
     return predict
 
 
+def build_ensemble_predictor():
+    """Raw averaged fast+fusion distribution for the high-tier ensemble."""
+    from tools.ensemble_high import probabilities as ensemble_prob
+    from tools.multimodal_common import load_metadata
+
+    table = load_metadata()
+
+    def predict(stem: str, image_path: str):
+        return ensemble_prob(image_path, table.get(stem, {}),
+                             temperature=1.0, melanoma_bias=0.0)
+    return predict
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Fit temperature scaling on the calibration split.")
@@ -79,12 +97,17 @@ def main() -> int:
     model_dir = (Path(args.model_dir) if Path(args.model_dir).is_absolute()
                  else BASE_DIR / args.model_dir)
     if not (model_dir / "best.pt").exists():
-        raise SystemExit(f"No checkpoint at {model_dir / 'best.pt'}")
+        if "ensemble" not in model_dir.name:
+            raise SystemExit(f"No checkpoint at {model_dir / 'best.pt'}")
+        # The ensemble has no single checkpoint: fit the averaged members.
+        model_dir.mkdir(parents=True, exist_ok=True)
+        predict = build_ensemble_predictor()
+    else:
+        predict = build_predictor(model_dir)
 
     _, calibration, _, _ = split_for_training(
         heldout_per_class=max(args.per_class, 30),
         cal_per_class=args.per_class)
-    predict = build_predictor(model_dir)
     probs_by_stem: dict[str, dict[str, float]] = {}
     for i, (stem, _) in enumerate(calibration, 1):
         image = image_path_for_stem(stem)
@@ -103,6 +126,7 @@ def main() -> int:
                 "per_class": args.per_class,
                 "generated_at": datetime.now(timezone.utc).isoformat()})
     out = Path(args.out) if args.out else model_dir / "calibration.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(fit, indent=2))
     print(f"bias={fit['melanoma_logit_bias']} T={fit['temperature']} "
           f"MEL recall {fit['calibration_melanoma_recall']} "

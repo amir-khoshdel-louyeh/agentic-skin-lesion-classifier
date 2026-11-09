@@ -31,8 +31,8 @@ by retraining a model.
    SCC output. The HAM10000-family tools, whose training data contains no
    SCC at all, are replaced by local ISIC2019 models: a 160 px
    MobileNetV3-Large fast tier, an EfficientNet-B0 mid tier, and a
-   cross-attention image+metadata fusion model. Both VLM prompts now offer
-   SCC as an option.
+   frozen-ConvNeXt-Tiny + clinical-metadata MLP fusion model. Both VLM
+   prompts now offer SCC as an option.
 2. **Stronger evidence.** Longer schedules, TrivialAugmentWide, weight
    EMA, higher input resolution where affordable, and an explicit SCC loss
    weight. Each model is scored on the same 240-case held-out split
@@ -52,8 +52,8 @@ by retraining a model.
 | High | ResNet-50 / ViT-B/16 / EfficientNet-B4 | 0.692 / 0.713 / 0.654 | 0.069-0.096 | 0.90-0.97 | 0.47-0.70 | pass |
 | Mid | EfficientNet-B0 (`dermai-b0`, `skin-lesion-mid`) | 0.7750 | 0.0626 | 0.90 | 0.63 | pass |
 | Fast | MobileNetV3-Large (`ham10000-cnn`) | 0.7000 | 0.0864 | 0.97 | 0.60 | pass |
-| Mid | Cross-attention fusion | 0.3833 | 0.1177 | 0.87 | 0.20 | fail |
-| High | Fusion + fast ensemble (`ensemble-high` / `skin-lesion-high`) | 0.692 / 0.663 | 0.151 / 0.149 | 0.97 | 0.53 / 0.50 | fail |
+| Mid | Frozen ConvNeXt-Tiny + metadata MLP (`multimodal-fusion`) | 0.8375 | 0.0582 | 0.97 | 0.80 | pass |
+| High | Fusion + fast ensemble (`ensemble-high` / `skin-lesion-high`) | 0.817 / 0.767 | 0.052 / 0.065 | 0.97 | 0.80 | pass |
 
 Gate: accuracy >= 0.60, ECE <= 0.10, melanoma recall >= 0.90, n >= 150.
 

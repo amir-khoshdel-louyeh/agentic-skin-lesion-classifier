@@ -184,9 +184,11 @@ were restored on 2026-11-17; the hashes below are the current local files.
   `43ee4433e42ef160f71ba08f696f0476b850f46da0cd6485795614c344de6ebd`)
   are preferred by the wrappers at T=1.1. Held-out (175 cases): accuracy
   0.6400, melanoma recall 0.44, ECE 0.1021.
-- Status: the active wrappers now read `models/multimodal-8class/best.pt`
-  (same vendored arch, 8-output head, retrained locally on 2026-11-22).
-  Held-out (240 cases): accuracy 0.3833, ECE 0.1177, MEL recall 0.8667,
-  SCC recall 0.2000 — FAILS the gate, so the tier remains a support
-  member rather than a primary verdict. The 7-class `multimodal-ft`
-  weights above are no longer served.
+- Status: the active wrappers now read `models/multimodal-8class/best.pt`.
+  The 2026-11-22 upgrade replaced the from-scratch cross-attention head
+  with a frozen, ISIC-fine-tuned ConvNeXt-Tiny extractor (768-dim pooled
+  features) concatenated with the 19-dim metadata vector and classified
+  by a lightweight MLP head. Held-out (240 cases): accuracy 0.8375,
+  ECE 0.0582, MEL recall 0.9667, SCC recall 0.8000 — PASSES the gate.
+  The vendored cross-attention code remains only so an older checkpoint
+  still loads; the 7-class `multimodal-ft` weights are no longer served.

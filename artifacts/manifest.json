@@ -1,16 +1,16 @@
 {
   "calibration": {
     "calibration/SUMMARY.md": {
-      "bytes": 963,
-      "sha256": "e35ece1e459c167daf4eaf62cf73cad31d47cd81179ff985ba954a36ca661460"
+      "bytes": 3140,
+      "sha256": "bacca28b7d2c9eb0640678fee87a1df6419d3d745626b2a53f2d49f467bf637b"
     },
     "calibration/dermai-b0.json": {
       "bytes": 5338,
       "sha256": "e711fe348425d08dfcbaad374593a42a041785733af4988250642f81c28d0c05"
     },
     "calibration/ensemble-high.json": {
-      "bytes": 5395,
-      "sha256": "b366bb7d1b080ba0c46294e89b59f998b0f52dea72d54e7bd341202ceb1b5114"
+      "bytes": 5344,
+      "sha256": "3946251fd0d4436fccd164e074421ac112c827a3f6447c32823ca3ac48dd11c5"
     },
     "calibration/ham10000-cnn.json": {
       "bytes": 5343,
@@ -37,12 +37,12 @@
       "sha256": "1ced09507c1ccaeff6806582d26dd326ded1131b456ec6e810711782a69ca3df"
     },
     "calibration/multimodal-fusion.json": {
-      "bytes": 5454,
-      "sha256": "38649e8451d7d04f87db4f312c4308ca927e6b2fe6f3f795ed9e545c5e80ec62"
+      "bytes": 5366,
+      "sha256": "fe377dd760a5dacad43873190da985c71e42a7ed8942dd76944ae86bcbebda74"
     },
     "calibration/skin-lesion-high.json": {
-      "bytes": 5385,
-      "sha256": "5cd76d1f03b31cf59f0c6551cd89d4f1b2ce20e1d7cb5132c0ac1d9f95e5d2bc"
+      "bytes": 5361,
+      "sha256": "69e12615bc51e22ee8de757ada475169ba93e4d1c7764634e2024f7b31210f46"
     },
     "calibration/skin-lesion-mid.json": {
       "bytes": 5350,
@@ -173,6 +173,10 @@
     "models/dermai-b0/preprocessor_config.json": {
       "bytes": 495,
       "sha256": "f678895d3b0b6d95f32b0ab9d683c127c69b5f45939f82932cb90eb58bffa51e"
+    },
+    "models/ensemble-high/calibration.json": {
+      "bytes": 363,
+      "sha256": "ab37b92f1602e8d24774ea808f404fdd14e53331091a3d52b3400daf222215a0"
     },
     "models/isic-convnext-small/best.pt": {
       "bytes": 197947125,
@@ -307,16 +311,16 @@
       "sha256": "0ef67838fba16f16c0e308eaf7a3ae6fbf4fe8e13d7a120ca932671ed9c47db0"
     },
     "models/multimodal-8class/best.pt": {
-      "bytes": 2141169,
-      "sha256": "b4b1235a4b72ac2327f44146a6e29838bbe89d0f9ca46bf757a50f7bb6f93f4f"
+      "bytes": 824689,
+      "sha256": "4cc2d0fb4493c09e6f248219dc04cc00a49c966a05b9028f8312e2dea33d4abc"
     },
     "models/multimodal-8class/calibration.json": {
       "bytes": 364,
-      "sha256": "56036d7349881093164ff0fe52b5e6c5c29d06aa3acfe7342a6ae5fa72677a6c"
+      "sha256": "595550b09e83684ff52a9b8bcb663d85d7689c3aaef5d28bc1bc457430dbcb79"
     },
     "models/multimodal-8class/meta.json": {
-      "bytes": 3439,
-      "sha256": "949aaaf3680162b2b4a612d838150f6d46fe85b07ae122ca90dbd8581854c9ec"
+      "bytes": 7560,
+      "sha256": "1454b884b724b8b0ec569ae54756c7e0a16f84652bc8392b40e8d090aac319b4"
     },
     "models/multimodal-ft/best_ft.pt": {
       "bytes": 2142803,

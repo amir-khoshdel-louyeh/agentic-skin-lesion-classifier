@@ -1,9 +1,11 @@
-"""Multimodal fusion mid tier, retrained on all eight ISIC2019 classes.
+"""Multimodal fusion mid tier: frozen ConvNeXt-Tiny + metadata MLP.
 
-Reuses the vendored cross-attention architecture unchanged, with an
-eight-output head and a local checkpoint (models/multimodal-8class). The
-old HAM10000 fusion model had no SCC output. ISIC2019's coarse anatomy
-field is translated to the encoder's site vocabulary by
+The image encoder is the ISIC-fine-tuned ConvNeXt-Tiny served frozen; its
+768-dim pooled features are concatenated with the 19-dim clinical
+metadata vector and classified by a lightweight MLP head
+(models/multimodal-8class). The from-scratch cross-attention model it
+replaced scored 0.3833 held-out accuracy. ISIC2019's coarse anatomy field
+is translated to the encoder's site vocabulary by
 tools/multimodal_common.normalize_site; missing metadata degrades to the
 encoder's own neutral encoding.
 """

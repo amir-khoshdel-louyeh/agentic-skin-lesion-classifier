@@ -2,7 +2,8 @@
 
 Thin alias over tools/ensemble_high.py so the two high-tier names share
 one implementation and cannot drift apart. Both members are 8-class
-ISIC2019 fine-tunes (SCC included); the verdict is entropy-gated.
+ISIC2019 models (SCC included); the averaged distribution is scaled by
+models/ensemble-high/calibration.json and the verdict is entropy-gated.
 """
 
 import sys
