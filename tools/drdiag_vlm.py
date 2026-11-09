@@ -1,10 +1,11 @@
 """VLM high-tier wrapper: HAM10000 fine-tuned Qwen2-VL 2B (Phase 2).
 
-Generative VLM, not a classifier head: the model names one of the 7
-classes in constrained text. There are no logits, so confidence is a
-nominal uncalibrated 0.5 with a "borderline" flag — countable for
-decide.py/eval.py but never clears a case as benign on its own
-(decide.py forces suspicious-refer on any borderline flag).
+Generative VLM, not a classifier head: the model names one of the 8
+ISIC2019 classes in constrained text (SCC included in the prompt even
+though the underlying fine-tune saw seven). There are no logits, so
+confidence is a nominal uncalibrated 0.5 with a "borderline" flag —
+countable for decide.py/eval.py but never clears a case as benign on its
+own (decide.py forces suspicious-refer on any borderline flag).
 VRAM: full LLM unload required before this tool (sequential schedule);
 release in finally.
 """
@@ -37,11 +38,12 @@ CLASSES = [
     "Melanoma",
     "Melanocytic nevi",
     "Vascular lesions",
+    "Squamous cell carcinoma",
 ]
 
 PROMPT = (
     "You are a dermatology screening assistant. Look at the skin lesion "
-    "image and reply with EXACTLY ONE of these 7 class names, nothing else:\n"
+    "image and reply with EXACTLY ONE of these 8 class names, nothing else:\n"
     + "\n".join(f"- {c}" for c in CLASSES)
 )
 

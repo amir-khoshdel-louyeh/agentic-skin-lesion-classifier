@@ -1,11 +1,11 @@
 """Ollama VLM wrapper: stronger small VLM candidate (Phase 7).
 
 Sends the lesion image to a vision-capable Ollama model with a
-constrained 7-class prompt and JSON mode. The VLM returns only a class
-name (no logits), so confidence is a nominal uncalibrated 0.5 with a
-"borderline" flag — countable for decide.py/eval.py but never clears
-a case as benign on its own (decide.py forces suspicious-refer on any
-borderline flag). Same contract as tools/drdiag_vlm.py.
+constrained 8-class prompt (SCC included) and JSON mode. The VLM returns
+only a class name (no logits), so confidence is a nominal uncalibrated
+0.5 with a "borderline" flag — countable for decide.py/eval.py but never
+clears a case as benign on its own (decide.py forces suspicious-refer on
+any borderline flag). Same contract as tools/drdiag_vlm.py.
 
 Sequential GPU rule: every request passes keep_alive=0 so the VLM
 unloads after inference and never competes with the qwen3:8b agent LLM
@@ -39,13 +39,14 @@ CLASSES = [
     "Melanoma",
     "Melanocytic nevi",
     "Vascular lesions",
+    "Squamous cell carcinoma",
 ]
 
 PROMPT = (
     "You are a dermatology screening assistant. Look at the skin lesion "
-    "image and classify it as EXACTLY ONE of these 7 classes. Reply with "
-    "a JSON object only: {\"class\": \"<one of the 7 names>\", "
-    "\"reasoning\": \"<one sentence>\"}. The 7 names:\n"
+    "image and classify it as EXACTLY ONE of these 8 classes. Reply with "
+    "a JSON object only: {\"class\": \"<one of the 8 names>\", "
+    "\"reasoning\": \"<one sentence>\"}. The 8 names:\n"
     + "\n".join(f"- {c}" for c in CLASSES)
 )
 

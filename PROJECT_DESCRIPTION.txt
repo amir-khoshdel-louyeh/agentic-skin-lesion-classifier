@@ -250,14 +250,15 @@ Design principle:
                       incompatible tools.
 
 6.3 Diagnostic model pool (see tools/WEIGHTS.md for full provenance)
-  ham10000-cnn        SkinCNN, fine-tuned on HAM10000
+  ham10000-cnn        MobileNetV3-Large, 160 px, 8-class ISIC2019
   isic-convnext-tiny / isic-convnext-small
                       ConvNeXt-Tiny/Small fine-tuned locally on ISIC2019
                       (all 8 classes incl. SCC; 288 px)
   isic-efficientnet-b4 / isic-resnet50 / isic-vit
                       EfficientNet-B4, ResNet-50, ViT-B/16 fine-tuned
-                      locally on ISIC2019 (legacy 7-class heads)
-  dermai-b0           EfficientNet-B0 (reference / benchmark)
+                      locally on ISIC2019 (8 classes incl. SCC; rebuilt
+                      2026-11-22)
+  dermai-b0           EfficientNet-B0, 8-class ISIC2019 (local retrain)
   multimodal-fusion   Cross-attention fusion of image + metadata
   ensemble-high       CNN + multimodal ensemble
   drdiag-vlm          Qwen2-VL (VLM; EXCLUDED from the voting pool)
@@ -319,18 +320,27 @@ source of residual error.
                          SCC recall 0.7667
     isic-convnext-small  accuracy 0.8292, ECE 0.0595, MEL recall 0.9000,
                          SCC recall 0.7000
-  PASS (legacy 7-class heads; 210 held-out cases):
-    isic-vit             accuracy 0.7000, ECE 0.0742, MEL recall 0.9333
-    isic-resnet50        accuracy 0.6343, ECE 0.0720, MEL recall 0.9200
+    isic-resnet50        accuracy 0.6917, ECE 0.0856, MEL recall 0.9000,
+                         SCC recall 0.4667
+    isic-vit             accuracy 0.7125, ECE 0.0692, MEL recall 0.9000,
+                         SCC recall 0.7000
+    isic-efficientnet-b4 accuracy 0.6542, ECE 0.0956, MEL recall 0.9667,
+                         SCC recall 0.6333
+    dermai-b0 / skin-lesion-mid
+                         accuracy 0.7750, ECE 0.0626, MEL recall 0.9000,
+                         SCC recall 0.6333
+    ham10000-cnn         accuracy 0.7000, ECE 0.0864, MEL recall 0.9667,
+                         SCC recall 0.6000
 
   FAIL (blocked from the voting pool):
-    isic-efficientnet-b4, ham10000-cnn, dermai-b0, skin-lesion-mid,
-    skin-lesion-high, multimodal-fusion, ensemble-high
+    multimodal-fusion    accuracy 0.3833, ECE 0.1177, MEL recall 0.8667
+    ensemble-high        accuracy 0.6917, ECE 0.1509, MEL recall 0.9667
+    skin-lesion-high     accuracy 0.6625, ECE 0.1492, MEL recall 0.9667
 
-  The legacy 7-class checkpoints cannot predict SCC; the summary reports
-  their SCC recall as 0.00. On the independent official test partition
-  (6,191 eight-class rows), the ConvNeXt models score 0.7261 / 0.7283
-  accuracy, with SCC recall 0.449 / 0.461.
+  Every diagnostic tool is now trained on all eight classes. On the
+  independent official test partition (6,191 eight-class rows), the
+  ConvNeXt models score 0.7261 / 0.7283 accuracy, with SCC recall
+  0.449 / 0.461.
 
 8.3 Implications to state clearly in the defense
   - The SOFTWARE is stable and functionally correct (see Section 10).
@@ -498,9 +508,11 @@ Known remaining engineering issues (tracked in freebuff.tmp, 14 findings):
     [x] No known open crash-level bugs in the main chain
 
   What is NOT yet complete
-    [x] Four ISIC2019 models pass the strict gate; legacy tools still fail
+    [x] Seven ISIC2019 checkpoints pass the strict gate; fusion and
+        ensemble still fail on accuracy/ECE
     [ ] Residual classification errors remain (expected at this stage)
-    [ ] SCC sensitivity is reported but not yet gated (0.45-0.77)
+    [ ] SCC sensitivity is reported but not yet gated (0.20-0.77 across
+        all tools; 0.47-0.70 among the passing models)
     [ ] 8 GB VRAM limits local LLM size and parallelism
     [ ] External AI API use creates a documented data-exposure risk
     [ ] No CI/CD, no LICENSE file, some stale documentation pointers
@@ -518,7 +530,8 @@ Known remaining engineering issues (tracked in freebuff.tmp, 14 findings):
 13. FUTURE WORK
 --------------------------------------------------------------------------------
 
-  F1. Complete calibration of the remaining legacy tools, and add an
+  F1. Lift the fusion/ensemble tiers above the gate (their from-scratch
+      cross-attention head is the remaining weak link), and add an
       explicit SCC-recall gate once the 8-class models clear it.
   F2. Add Grad-CAM / attention explainability overlays to reports.
   F3. Optionally serve the pipeline behind FastAPI with authentication.

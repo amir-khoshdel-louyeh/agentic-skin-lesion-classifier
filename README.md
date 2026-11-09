@@ -11,7 +11,7 @@ A local, agent-orchestrated dermoscopy screening workflow: specialised CNN tools
 | | |
 |---|---|
 | **Idea** | Let an LLM agent choose and sequence specialised vision tools, while deterministic code owns the numbers |
-| **Tools** | ConvNeXt-Tiny/Small (8-class ISIC2019), EfficientNet-B4, ViT, locally trained 28×28 triage CNN, DermAI |
+| **Tools** | ConvNeXt-Tiny/Small, ResNet-50, ViT-B/16, EfficientNet-B4, EfficientNet-B0, MobileNetV3-Large (all 8-class ISIC2019, SCC included) |
 | **Orchestration** | Quality → brain loop (up to 7 sessions) → critic → specialists → referee |
 | **Outputs** | Structured JSON, confidence, Markdown report with re-executed receipts |
 | **Tests** | 49 pytest tests: 47 fast deterministic tests, 1 checkpoint integration test, 1 opt-in live contract test |
@@ -67,7 +67,7 @@ A full end-to-end recording is available as [`assets/system-demonstration.gif`](
 | Balanced screening | EfficientNet-B4 | Accuracy/confidence trade-off |
 | High-capacity | ViT-Large | Difficult or ambiguous cases |
 | Modern backbones | ConvNeXt-Tiny / ConvNeXt-Small | Retrained on the full ISIC2019 split at 288 px over all eight diagnoses, SCC included; both clear the strict melanoma gate |
-| Triage CNN | Compact 28×28 PyTorch CNN | Locally trained seven-class baseline |
+| Triage CNN | MobileNetV3-Large, 160 px | Locally trained eight-class screening model (SCC included); clears the gate |
 | DermAI | CNN baseline | Independent second opinion |
 | VLM | Qwen2-VL | **Rejected after benchmarking** — retained for reference only |
 
@@ -113,14 +113,15 @@ Reports are written to `report/` (git-ignored per-round artefacts). Design notes
 
 ### Dataset and local triage model
 
-The original development weights were never committed (`models/` is git-ignored), so the following rebuilds the seven-class 28×28 checkpoint from the local ISIC 2019 tree:
+The original development weights were never committed (`models/` is git-ignored), so the following rebuilds the eight-class fast-tier checkpoint from the local ISIC 2019 tree:
 
 ```bash
 cp -al ../DataSet/. dataset/ISIC2019_full/
-.venv/bin/python tools/train_triage_model.py --max-per-class 2500 --epochs 8
+.venv/bin/python tools/train_extra.py --target fast --epochs 15
+.venv/bin/python tools/fit_temperature.py --model-dir models/derm-cnn-8class
 ```
 
-The trainer writes `models/derm-cnn/model.py`, `labels.json`, `model.pth`, `calibration.json` and `metrics.json`; it keeps the legacy seven-class label map. The modern ConvNeXt tools trained by `tools/train_isic.py` cover all eight ISIC2019 diagnoses, including SCC; UNK carries no diagnosis and is excluded. The fitted calibration is read by `tools/ham10000_cnn.py`.
+The trainer writes `models/derm-cnn-8class/best.pt` and `meta.json`; the fit adds `calibration.json`. The model covers all eight ISIC2019 diagnoses, including SCC; UNK carries no diagnosis and is excluded. `tools/train_triage_model.py` is kept as a forwarding shim so older commands rebuild the same 8-class checkpoint instead of the retired seven-class one. The fitted calibration is read by `tools/ham10000_cnn.py`.
 
 ## Verification
 
@@ -129,10 +130,11 @@ The trainer writes `models/derm-cnn/model.py`, `labels.json`, `model.pth`, `cali
 - The first round completed in 4m38s on `ISIC_0000002.jpg` (quality pass: blur variance 484.86, mean brightness 150.6, clipped fraction 0.0109) and wrote `report/round_0_20261113_165727.md` plus `audit.jsonl`. A later round wrote `report/round_0_20261113_171943.md` after five sessions, but the agent issued no tool command, so both rounds returned `inconclusive — no receipted verdicts`.
 - A rerun with `qwen2.5-coder:14b` reached the 700-second timeout without producing a new report; that model was too slow for the full seven-session loop in this environment.
 - A bounded live round on 2026-11-16 with `--agent-model ollama/qwen3:8b` completed in **132 s** (11 LLM sessions). Control re-executed `ham10000_cnn` twice with a stable receipt (`7937135c…`) and filled `Dermatofibroma` **0.5594**; the referee returned **suspicious** because the verdict was below the 0.75 borderline threshold. `isic_vit` failed because its checkpoint was absent at the time (now restored). Report: `report/round_0_20261116_100225.md`. The model wrote numbers into its envelope despite the omit instruction; Part A used only receipt-derived values.
-- The active triage checkpoint is the best archived fine-tuned model (`models/derm-cnn-ft/skin_ft.pt`, T=1.25), measured on the 175-case held-out split: **accuracy 0.6514**, melanoma recall 0.76, ECE 0.0983. The compact local rebuild path (`tools/train_triage_model.py`, 8 epochs, seed 42) scored only 0.4124 validation accuracy and is not the active checkpoint.
+- The active triage checkpoint is `models/derm-cnn-8class/best.pt` (MobileNetV3-Large, 160 px), measured on the 240-case held-out split: **accuracy 0.7000**, melanoma recall 0.9667, SCC recall 0.6000, ECE 0.0864 — it passes the gate.
 - `tools/ham10000_cnn.py --image dataset/ISIC2019_test/ISIC_0000002.jpg` returned `status: success` with `Melanoma` at `confidence_score 0.7095`, proving the fine-tuned label/checkpoint contract loads.
 - `isic-efficientnet-b4`, `isic-vit` and `isic-resnet50` checkpoints are now present; the newly restored classifiers smoke-tested successfully. The best archived checkpoints were merged into `models/` and the old app copy was removed.
 - The eight-class ConvNeXt retrain (2026-11-21) adds SCC to the taxonomy and scores on the 240-case held-out split: **Tiny 0.8250** accuracy (ECE 0.0594, MEL recall 0.90, SCC recall 0.767) and **Small 0.8292** (ECE 0.0595, MEL recall 0.90, SCC recall 0.700); both pass the gate. On the official 6,191-image test partition they score 0.7261 / 0.7283 accuracy (SCC recall 0.449 / 0.461). Research evidence only, not a clinical result.
+- The 2026-11-22 retrain rebuilt every remaining tier on all eight classes. Held-out (240 cases): ResNet-50 **0.6917** (ECE 0.0856, MEL 0.90, SCC 0.467), ViT-B/16 **0.7125** (0.0692, 0.90, 0.700), EfficientNet-B4 **0.6542** (0.0956, 0.9667, 0.633), B0 mid tier **0.7750** (0.0626, 0.90, 0.633) and MobileNetV3 fast tier **0.7000** (0.0864, 0.9667, 0.600) all pass. The from-scratch fusion (0.3833) and the high-tier ensemble (0.6917 accuracy, ECE 0.1509; `skin-lesion-high` 0.6625, ECE 0.1492) remain outside the voting pool because their ECE exceeds 0.10.
 - `.venv/bin/python -m pytest tests -q` runs the fast tier and reports **47 passed** (integration and live tests deselected). `RUN_LIVE_TESTS=1 .venv/bin/python -m pytest -m live -q` runs the opt-in live contract test. The checkpoint-backed receipt test uses the local triage checkpoint; no fast test starts a model.
 
 ## Tests

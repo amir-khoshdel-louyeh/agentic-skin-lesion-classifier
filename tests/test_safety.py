@@ -60,11 +60,17 @@ def test_safety_checks():
     check("heavy-tools-exist", len(heavy) >= 5, str(len(heavy)))
     for tool in heavy:
         src = (ROOT / tool.command).read_text(encoding="utf-8")
-        # Thin wrappers delegate to a shared inference module; follow it so
-        # the guard is checked where it actually lives.
-        if "from tools.isic_common import" in src:
-            src += (ROOT / "tools" / "isic_common.py").read_text(
-                encoding="utf-8")
+        # Thin wrappers delegate to a shared inference module; follow every
+        # tools.* module they import so the guard is checked where it
+        # actually lives (isic_common, fast_cnn_common, multimodal_common,
+        # ensemble_high).
+        import re
+
+        for shared_module in re.findall(r"^from (tools\.[a-z_]+) import",
+                                        src, flags=re.MULTILINE):
+            shared_path = ROOT / (shared_module.replace(".", "/") + ".py")
+            if shared_path.exists():
+                src += shared_path.read_text(encoding="utf-8")
         if "import torch" in src or "from torch" in src:
             ok = "vram_check" in src or "vram.check" in src
         else:

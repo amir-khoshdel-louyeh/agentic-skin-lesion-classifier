@@ -21,10 +21,13 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
-    # calibration/SUMMARY.md: acc 0.669, ECE 0.129 — fails the gate.
+    # 8-class ensemble retrain (2026-11-22): acc 0.6625, ECE 0.1492, MEL
+    # 0.9667, SCC 0.5000 — FAIL on ECE, stays out of the pool.
     calibrated: false
     vram_budget_gb: 2.0
     tier: tier3_high
+    # Shares tools/ensemble_high.py with ensemble-high; metadata is optional
+    # at inference, so only the JSON path differs.
 
   - name: ham10000-cnn
     command: tools/ham10000_cnn.py
@@ -67,7 +70,9 @@ tools:
     requires: [image, metadata]
     produces: [screening_verdict]
     modality: image+metadata
-    # calibration/SUMMARY.md: acc 0.644, ECE 0.105 — fails the gate.
+    # 8-class retrain (2026-11-22): acc 0.3833, ECE 0.1177, MEL 0.8667,
+    # SCC 0.2000 — FAIL, stays out of the pool. The vendored
+    # cross-attention head is trained from scratch (no ImageNet init).
     calibrated: false
     vram_budget_gb: 1.0
     tier: tier2_mid
@@ -148,8 +153,8 @@ tools:
     requires: [image, metadata]
     produces: [screening_verdict]
     modality: image+metadata
-    # calibration/SUMMARY.md: acc 0.720, ECE 0.094, MEL recall 0.68
-    # — fails the melanoma-sensitivity gate.
+    # 8-class ensemble retrain (2026-11-22): acc 0.6917, ECE 0.1509, MEL
+    # 0.9667, SCC 0.5333 — FAIL on ECE, stays out of the pool.
     calibrated: false
     vram_budget_gb: 2.0
     tier: tier3_high

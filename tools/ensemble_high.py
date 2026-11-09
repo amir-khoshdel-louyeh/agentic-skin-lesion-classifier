@@ -1,23 +1,22 @@
-"""High-tier fallback: CNN + multimodal ensemble (Phase 7).
+"""High tier: 8-class fast-CNN + multimodal fusion ensemble.
 
-Both ready-made candidates were rejected by benchmark, so the high tier
-is the plan.tmp fallback: mean of the triage-CNN and multimodal-fusion
-softmax vectors, gated by closed-set entropy (control/confidence.py).
-Members run SEQUENTIALLY (load -> infer -> release each) on the shared
-8 GB GPU; uniform JSON contract. A gated verdict carries
-uncertainty_flags ["borderline"], which forces "suspicious — refer" in
-control/decide.py by design — the ensemble can never clear a case on
-its own when it disagrees with itself.
+Both members are local ISIC2019 fine-tunes over all eight diagnoses
+(SCC included), so the averaged distribution covers the full taxonomy.
+Members run SEQUENTIALLY (load -> infer -> release each). The verdict is
+gated by closed-set entropy (control/confidence.py); a gated or
+disagreeing result carries uncertainty_flags, which forces
+"suspicious — refer" in control/decide.py by design.
+
+Weights: models/derm-cnn-8class/best.pt and
+models/multimodal-8class/best.pt (both git-ignored, rebuilt by
+tools/train_extra.py).
 """
 
 import argparse
-import importlib.util
 import json
 import os
 import sys
 from pathlib import Path
-
-from PIL import Image, ImageOps
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -25,51 +24,17 @@ if str(BASE_DIR) not in sys.path:
 
 from tools.runtime import ensure_runtime  # noqa: E402
 
-ensure_runtime(("torch", "torchvision", "PIL"))
-
-from torchvision import transforms  # noqa: E402
+ensure_runtime(("torch", "PIL"))
 
 from control.confidence import env_entropy_threshold  # noqa: E402
 from control.confidence import evaluate as entropy_gate  # noqa: E402
-from tools.ham10000_cnn import (  # noqa: E402
-    ISIC_TO_CLASS,
-    WEIGHTS_DIR as CNN_DIR,
-)
-from tools.ham10000_cnn import load_arch as load_cnn_arch
-from tools.ham10000_cnn import preprocess as cnn_preprocess
-
-MM_DIR = BASE_DIR / "models" / "multimodal"
-
-MM_IDX_TO_CLASS = {
-    0: "Actinic keratoses",
-    1: "Basal cell carcinoma",
-    2: "Benign keratosis",
-    3: "Dermatofibroma",
-    4: "Melanoma",
-    5: "Melanocytic nevi",
-    6: "Vascular lesions",
-}
+from control.schemas import HAM10000_CLASSES  # noqa: E402
+from tools.fast_cnn_common import MODEL_DIR as CNN_DIR  # noqa: E402
+from tools.fast_cnn_common import probabilities as cnn_probabilities  # noqa: E402
+from tools.multimodal_common import MODEL_DIR as MM_DIR  # noqa: E402
+from tools.multimodal_common import probabilities as mm_probabilities  # noqa: E402
 
 VRAM_BUDGET_BYTES = 2 * 1024**3
-
-# Member temperatures: triage-CNN T=4.7 (NLL grid search, 2026-09-29).
-# Multimodal member prefers fine-tuned weights (held-out acc 0.67 with
-# real metadata, T=1.1) with fallback to vendored best.pt (T=3.65).
-CNN_TEMPERATURE = 4.7
-MM_FT_WEIGHTS = BASE_DIR / "models" / "multimodal-ft" / "best_ft.pt"
-
-
-def mm_weights() -> tuple[Path, float]:
-    if MM_FT_WEIGHTS.exists():
-        return MM_FT_WEIGHTS, 1.1
-    return MM_DIR / "best.pt", 3.65
-
-MM_PREPROCESS = transforms.Compose([
-    transforms.Resize((224, 224)),
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406],
-                         std=[0.229, 0.224, 0.225]),
-])
 
 
 def fail(message: str) -> int:
@@ -77,88 +42,26 @@ def fail(message: str) -> int:
     return 1
 
 
-def load_mm_arch():
-    spec = importlib.util.spec_from_file_location(
-        "mm_arch_ens", MM_DIR / "arch.py")
-    arch = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(arch)
-    return arch
-
-
-def member_cnn(torch, device) -> dict[str, float]:
-    """Full 7-class distribution keyed by disease name (fine-tuned)."""
-    import json as _json
-
-    labels = _json.loads((CNN_DIR / "labels.json").read_text())
-    arch = load_cnn_arch()
-    ft_weights = BASE_DIR / "models" / "derm-cnn-ft" / "skin_ft.pt"
-    if ft_weights.exists():
-        cnn_path, cnn_temp = str(ft_weights), 1.25
-    else:
-        cnn_path, cnn_temp = str(CNN_DIR / "model.pth"), CNN_TEMPERATURE
-    model, _ = arch.load_model(cnn_path, device.type)
-    try:
-        inputs = cnn_preprocess(IMAGE_PATH, torch, device)
-        with torch.no_grad():
-            probs = torch.softmax(model(inputs) / cnn_temp, dim=1)[0]
-        return {ISIC_TO_CLASS[labels[str(i)]]: float(probs[i])
-                for i in range(len(labels))}
-    finally:
-        del model
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-
-
-def member_multimodal(torch, device, metadata: dict) -> dict[str, float]:
-    arch = load_mm_arch()
-    model = arch.CrossAttentionFusionModel(meta_dim=19, num_classes=7)
-    try:
-        mm_path, mm_temp = mm_weights()
-        checkpoint = torch.load(str(mm_path),
-                                map_location=device, weights_only=False)
-        state = checkpoint["model"] if "model" in checkpoint else checkpoint
-        model.load_state_dict(state)
-        model.to(device).eval()
-        image = ImageOps.exif_transpose(
-            Image.open(IMAGE_PATH)).convert("RGB")
-        inputs = MM_PREPROCESS(image).unsqueeze(0).to(device)
-        meta = arch.encode_metadata(
-            age=metadata.get("age"),
-            sex=metadata.get("sex"),
-            localization=metadata.get("localization"),
-        ).unsqueeze(0).to(device)
-        with torch.no_grad():
-            probs = torch.softmax(model(inputs, meta) / mm_temp, dim=1)[0]
-        return {MM_IDX_TO_CLASS[i]: float(probs[i])
-                for i in range(len(MM_IDX_TO_CLASS))}
-    finally:
-        del model
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-
-
-IMAGE_PATH = ""
-
-
-def main() -> int:
-    global IMAGE_PATH
-    parser = argparse.ArgumentParser(
-        description="CNN+multimodal ensemble high tier.")
+def main(tool_name: str = "ensemble-high", tier: str = "tier3_high",
+         description: str = "8-class CNN+multimodal ensemble.") -> int:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--image", dest="image_path", required=True)
     parser.add_argument("--metadata", dest="metadata", required=False)
     args = parser.parse_args()
 
     if not os.path.exists(args.image_path):
         return fail(f"Image not found: {args.image_path}")
-    if not (MM_DIR / "best.pt").exists():
-        return fail(f"Multimodal weights missing at: {MM_DIR}")
+    for label, path in (("fast-CNN", CNN_DIR / "best.pt"),
+                        ("multimodal", MM_DIR / "best.pt")):
+        if not path.exists():
+            return fail(f"{label} 8-class weights missing at {path}; "
+                        "run tools/train_extra.py")
     metadata: dict = {}
     if args.metadata:
         try:
             metadata = json.loads(args.metadata)
         except json.JSONDecodeError:
             return fail("Invalid metadata JSON.")
-    IMAGE_PATH = args.image_path
 
     from control.vram import check as vram_check  # noqa: E402
 
@@ -176,9 +79,9 @@ def main() -> int:
                    if device.type == "cuda" else 0)
     try:
         # Sequential: member A fully released before B loads.
-        dist_a = member_cnn(torch, device)
-        dist_b = member_multimodal(torch, device, metadata)
-        classes = sorted(set(dist_a) | set(dist_b))
+        dist_a = cnn_probabilities(args.image_path, device)
+        dist_b = mm_probabilities(args.image_path, metadata, device)
+        classes = list(HAM10000_CLASSES)
         avg = {c: round((dist_a.get(c, 0.0) + dist_b.get(c, 0.0)) / 2.0, 4)
                for c in classes}
         gate = entropy_gate(avg, entropy_threshold=env_entropy_threshold())
@@ -190,12 +93,14 @@ def main() -> int:
             flags.append("disagreement")
         print(json.dumps({
             "status": "success",
-            "tool": "ensemble-high",
-            "model_tier": "tier3_high",
-            "model_executed": "mean_cnn_multimodal_7class",
+            "tool": tool_name,
+            "model_tier": tier,
+            "model_executed": "mean_fastcnn_multimodal_8class",
             "predicted_class_index": classes.index(gate["top_class"]),
             "disease_name": gate["top_class"],
             "confidence_score": gate["confidence"],
+            "class_probabilities": {k: round(v, 6)
+                                    for k, v in sorted(avg.items())},
             "entropy": gate["entropy"],
             "entropy_threshold": env_entropy_threshold(),
             "members": {

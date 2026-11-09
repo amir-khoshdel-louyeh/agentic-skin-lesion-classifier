@@ -7,7 +7,7 @@ fine-tune on all eight diagnoses, using the same disjoint
 train/calibration/validation/held-out split as `tools/train_isic.py`.
 
 Targets:
-  fast        models/derm-cnn-8class/best.pt     (64px compact CNN)
+  fast        models/derm-cnn-8class/best.pt     (160px MobileNetV3-Large)
   multimodal  models/multimodal-8class/best.pt   (224px image+metadata)
 
 The EfficientNet-B0 mid tier is built by `tools/train_isic.py --arch

@@ -292,9 +292,9 @@ def summarize(results: dict[str, dict]) -> str:
              f"Gate: n >= {MIN_N}, accuracy >= {MIN_ACCURACY}, "
              f"ECE <= {MAX_ECE}, melanoma recall >= {MIN_MELANOMA_RECALL}. "
              "Tools that fail stay out of the pool.", "",
-             "SCC was added on 2026-11-21. Legacy 7-class checkpoints "
-             "cannot predict it: their SCC recall is 0.00 and their "
-             "headline metrics were measured before the class existed.", "",
+             "SCC was added on 2026-11-21. Records produced before that "
+             "date have no SCC row and are shown as 0.00; every current "
+             "diagnostic tool is retrained on all eight classes.", "",
              "| tool | n | accuracy | balanced acc | ECE | MEL recall | "
              "gate |",
              "|------|---|----------|--------------|-----|------------|------|"]

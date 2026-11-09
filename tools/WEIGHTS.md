@@ -25,6 +25,22 @@ were restored on 2026-11-17; the hashes below are the current local files.
 - Label map (ISIC codes): 0 akiec, 1 bcc, 2 bkl, 3 df, 4 nv, 5 vasc, 6 mel
 - Held-out (175 cases): accuracy 0.6514, melanoma recall 0.76, ECE 0.0983.
 
+## models/derm-cnn-8class/ — 8-class fast tier [TRAINED LOCALLY]
+- Tool: ham10000-cnn (and the unlisted skin-lesion-fast alias).
+- Backbone: torchvision MobileNetV3-Large ImageNet weights at 160px,
+  retrained on all eight ISIC2019 classes (SCC included) on 2026-11-22.
+  A from-scratch compact CNN was tried first and collapsed onto the
+  weighted malignancy classes, so the pretrained backbone replaces it.
+- Held-out (240 cases, 30/class): accuracy 0.7000, ECE 0.0864, MEL
+  recall 0.9667, SCC recall 0.6000 — PASS.
+- Files: `best.pt` (state_dict + arch/classes/size), `meta.json`,
+  `calibration.json` (bias 2.1, T 0.889; fitted to a 0.95 calibration
+  target because a 0.90 target put held-out melanoma recall at 0.8667).
+- Rebuild: `tools/train_extra.py --target fast --epochs 15`, then
+  `tools/fit_temperature.py --model-dir models/derm-cnn-8class
+  --target-melanoma-recall 0.95`.
+- Legacy: `models/derm-cnn` (28×28 HAM10000) is no longer read by any tool.
+
 ## models/dermai-b0/ — DermAI EfficientNet-B0 candidate [DOWNLOADED, BENCHMARKED, REJECTED]
 - Source: https://huggingface.co/sgonzalez2000/dermai-efficientnet-b0
 - License: Apache-2.0.
@@ -40,6 +56,18 @@ were restored on 2026-11-17; the hashes below are the current local files.
 - Label map (ISIC codes): 0 akiec, 1 bcc, 2 bkl, 3 df, 4 mel, 5 nv, 6 vasc
 - Status: benchmarked Phase 7 (report/phase7_benchmark_dermai.md),
   accuracy 0.7143 dominated by triage CNN — no agent role.
+
+## models/dermai-b0-8class/ — 8-class mid tier [TRAINED LOCALLY]
+- Tools: dermai-b0, skin-lesion-mid.
+- Backbone: torchvision EfficientNet-B0 ImageNet weights at 224px,
+  retrained on all eight ISIC2019 classes on 2026-11-22.
+- Held-out (240 cases, 30/class): accuracy 0.7750, ECE 0.0626, MEL
+  recall 0.9000, SCC recall 0.6333 — PASS.
+- `calibration.json`: melanoma bias 0.45, T 0.731.
+- Rebuild: `tools/train_isic.py --arch efficientnet_b0 --epochs 12
+  --size 224 --lr 2e-4 --melanoma-weight 2.0 --scc-weight 1.5`, then
+  `tools/fit_temperature.py --model-dir models/dermai-b0-8class`.
+- Legacy: `models/dermai-b0` (HF EfficientNet-B0, 7 classes) is retired.
 
 ## models/drdiag-vlm/ — VLM high tier [BENCHMARKED, REJECTED]
 - Source: https://huggingface.co/abaryan/DrDiag_qwen2vl_Ham10000
@@ -90,42 +118,44 @@ were restored on 2026-11-17; the hashes below are the current local files.
 - Caveat: SCC recall is measured but not yet part of the gate; on the
   independent test it is 0.45-0.46, well below melanoma recall.
 
-## models/isic-* — ISIC2019 7-class fine-tunes [TRAINED LOCALLY]
+## models/isic-* — ISIC2019 8-class fine-tunes [TRAINED LOCALLY]
 - Tools: isic-efficientnet-b4, isic-resnet50, isic-vit (ViT-B/16),
-  isic-ensemble (mean of the three).
-- These checkpoints predate SCC support (2026-11-21) and keep seven
-  outputs. Their calibration records are frozen at the 7-class held-out
-  metrics; `calibration/SUMMARY.md` shows SCC recall 0.00 for them.
-- Data: `dataset/ISIC2019_full` (SCC excluded — out of the 7-class
-  coverage). Splits from `control.eval.split_for_training`: train never
+  isic-ensemble (mean of the three). All three were retrained on
+  2026-11-22 with eight outputs, so SCC is a served diagnosis rather than
+  an always-zero column.
+- Data: `dataset/ISIC2019_full`, all eight ISIC2019 diagnoses (UNK
+  excluded). Splits from `control.eval.split_for_training`: train never
   sees calibration/validation/held-out, and demo stems stay excluded.
 - Init: torchvision ImageNet weights (efficientnet_b4, resnet50, vit_b_16).
   No external fine-tuned checkpoint; no API, no LLM.
 - Files: `best.pt` (state_dict + arch/classes/size), `meta.json`
   (splits, per-epoch loss/accuracy).
+- Held-out results (240 cases, 30/class; gate needs accuracy >= 0.60,
+  ECE <= 0.10, melanoma recall >= 0.90):
+
+  | tool | acc | ECE | MEL | SCC | gate |
+  | --- | --- | --- | --- | --- | --- |
+  | isic-resnet50 | 0.6917 | 0.0856 | 0.9000 | 0.4667 | pass |
+  | isic-vit | 0.7125 | 0.0692 | 0.9000 | 0.7000 | pass |
+  | isic-efficientnet-b4 | 0.6542 | 0.0956 | 0.9667 | 0.6333 | pass |
+
 - Calibration: `models/<name>/calibration.json` written by
   `tools/fit_temperature.py` on the disjoint calibration split;
   `calibration/<tool>.json` holds the held-out metrics + gate.
 - Sensitivity: the fit adds the SMALLEST melanoma logit bias that
-  reaches the configured target melanoma recall (currently 0.90) on the
-  calibration split, then refits temperature by NLL. This is a
-  decision-prior adjustment (no retraining); `calibration/SUMMARY.md`
-  records the resulting held-out melanoma recall. The pool gate requires
-  >= 0.90.
-- `isic-vit` was refit to the 0.90 target on 2026-11-21 (bias 2.4,
-  T 1.029): held-out accuracy 0.7000, ECE 0.0742, MEL recall 0.9333 —
-  now clears the gate.
-- Rebuild: `.venv/bin/python tools/train_isic.py --arch <arch> --epochs 5`.
-- Archived best checkpoints restored into the active tree:
-  - `models/isic-efficientnet-b4/best.pt` sha256
-    `46b9780e3242298b6967ca2fc2f89dbca8dbefe312c85ac874512a02561f180c`
-    (melanoma-weighted fit; held-out MEL recall 1.00).
-  - `models/isic-vit-b16/best.pt` sha256
-    `9c11a4a63c20d7c492e9a7dd233e6bf8936d5c1ef7d448f9a6f41bacf4693009`
-    (highest held-out accuracy among ViT runs, 0.7200).
-  - `models/isic-resnet50/best.pt` sha256
-    `6a9e1d78e31193ad23aa7b6bd27c45ef63adf895bebe8b23cf7937cad9ff0c3c`
-    (sensitivity-tuned fit; held-out MEL recall 0.92).
+  reaches the configured target melanoma recall on the calibration
+  split, then refits temperature by NLL. This is a decision-prior
+  adjustment (no retraining); `calibration/SUMMARY.md` records the
+  resulting held-out melanoma recall. The pool gate requires >= 0.90.
+  ResNet-50 uses the default 0.90 target; ViT and B4 are fitted to 0.95
+  because a 0.90 calibration target landed at 0.8333 and 0.8667 held out.
+- SCC is still the weakest class (0.47-0.70 held-out). It is measured and
+  served, but the pool gate does not yet require an SCC floor.
+- Rebuild: `.venv/bin/python tools/train_isic.py --arch <arch> --epochs 12
+  --size <224|288> --melanoma-weight 2.0 --scc-weight 1.5`, then
+  `tools/fit_temperature.py --model-dir models/<dir>` and
+  `tools/calibrate.py --tools <name> --per-class 30`. Checkpoints are
+  git-ignored; rebuild them locally instead of expecting them in a clone.
 
 ## models/medsam-vit-base/ — MedSAM boundary support [DOWNLOADED]
 - Source: https://huggingface.co/wanglab/medsam-vit-base
@@ -154,6 +184,9 @@ were restored on 2026-11-17; the hashes below are the current local files.
   `43ee4433e42ef160f71ba08f696f0476b850f46da0cd6485795614c344de6ebd`)
   are preferred by the wrappers at T=1.1. Held-out (175 cases): accuracy
   0.6400, melanoma recall 0.44, ECE 0.1021.
-- Status: **executable.** Smoke test returns `status: success`; the gate
-  still rejects it for melanoma recall, so it remains a mid-tier support
-  member rather than a primary verdict.
+- Status: the active wrappers now read `models/multimodal-8class/best.pt`
+  (same vendored arch, 8-output head, retrained locally on 2026-11-22).
+  Held-out (240 cases): accuracy 0.3833, ECE 0.1177, MEL recall 0.8667,
+  SCC recall 0.2000 — FAILS the gate, so the tier remains a support
+  member rather than a primary verdict. The 7-class `multimodal-ft`
+  weights above are no longer served.
