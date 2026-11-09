@@ -1,21 +1,35 @@
-"""Score the ISIC2019 fine-tunes on the official challenge test set.
+"""Score the local 8-class models on the official challenge test set.
 
-The held-out split in `control.eval` is honest but small (210 cases).
+The held-out split in `control.eval` is honest but small (240 cases).
 The ISIC 2019 challenge released a separate 8,238-image test partition
 with its own ground truth, which was never used for training,
-calibration or checkpoint selection here. This script runs any saved
-ISIC2019 fine-tune over that partition in-process (batched, GPU) and
-reports 8-class accuracy / balanced accuracy / melanoma recall / ECE /
-melanoma AUROC, so the accuracy claim has an independent, fixed source.
+calibration or checkpoint selection here. This script runs saved models
+over that partition in-process (batched, GPU) and reports 8-class
+accuracy / balanced accuracy / melanoma recall / ECE / melanoma AUROC,
+so the accuracy claim has an independent, fixed source.
+
+Supported inputs:
+  * ISIC fine-tunes (`isic-convnext-*`, `isic-resnet50`, `isic-vit`,
+    `isic-efficientnet-b4`, `dermai-b0`) — image-only.
+  * The fast tier (`models/derm-cnn-8class`) — image-only.
+  * The fusion tier (`models/multimodal-8class`) — the official test
+    partition ships no clinical metadata, so the 19-dim metadata vector
+    is the encoder's neutral (unknown) record. That is the honest
+    deployment reading for a tool that requires metadata.
+  * `--ensemble` — the high-tier mean of the fast tier and fusion,
+    scaled by `models/ensemble-high/calibration.json`.
 
 All eight ISIC2019 diagnoses are scored, including SCC. UNK rows carry no
 diagnosis and are excluded (their count is reported). No API, no LLM, no
 agent sessions.
 
 Usage:
-  .venv/bin/python tools/eval_external.py \
-      --model-dir models/isic-convnext-tiny models/isic-convnext-small \
+  .venv/bin/python tools/eval_external.py \\
+      --model-dir models/isic-convnext-tiny models/isic-convnext-small \\
       --out report/isic2019_test_eval.md
+  .venv/bin/python tools/eval_external.py \\
+      --model-dir models/multimodal-fusion models/derm-cnn-8class \\
+      --ensemble --out report/isic2019_fusion_ensemble_eval.md
 """
 
 from __future__ import annotations
@@ -36,10 +50,30 @@ if str(BASE_DIR) not in sys.path:
 
 from control.eval import DX_TO_CLASS  # noqa: E402
 from control.schemas import HAM10000_CLASSES  # noqa: E402
+from tools.ensemble_high import (  # noqa: E402
+    ENSEMBLE_DIR,
+    calibration_for as ensemble_calibration_for,
+    combine as ensemble_combine,
+)
+from tools.fast_cnn_common import (  # noqa: E402
+    MODEL_DIR as FAST_DIR,
+)
+from tools.fast_cnn_common import (  # noqa: E402
+    FastCNN,
+    calibration_for as fast_calibration_for,
+)
 from tools.isic_common import (  # noqa: E402
     build_arch,
     calibration_for,
     eval_transform,
+)
+from tools.multimodal_common import (  # noqa: E402
+    MODEL_DIR as FUSION_DIR,
+)
+from tools.multimodal_common import (  # noqa: E402
+    calibration_for as fusion_calibration_for,
+    encode_metadata,
+    load_model as load_fusion_model,
 )
 
 CLASSES = list(HAM10000_CLASSES)
@@ -147,8 +181,30 @@ def metrics(predictions: dict[str, dict], truth: dict[str, str]) -> dict:
     }
 
 
-@torch.no_grad()
-def predict_model(model_dir: Path, items, device, batch_size: int) -> dict:
+def _predictions_from_loader(model, loader, device, classes, temperature,
+                             bias, meta_vector=None) -> dict[str, dict]:
+    mel_index = classes.index("Melanoma")
+    out: dict[str, dict] = {}
+    with torch.no_grad():
+        for images, stems in loader:
+            images = images.to(device, non_blocking=True)
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                if meta_vector is None:
+                    logits = model(images).float()
+                else:
+                    meta = meta_vector.unsqueeze(0).repeat(len(images), 1)
+                    logits = model(images, meta).float()
+            logits[:, mel_index] += bias
+            probs = torch.softmax(logits / temperature, dim=1).cpu()
+            for row, stem in zip(probs, stems):
+                dist = {classes[i]: float(row[i]) for i in range(len(classes))}
+                top = max(dist, key=dist.get)
+                out[str(stem)] = {"top": top, "confidence": dist[top],
+                                  "probs": dist}
+    return out
+
+
+def predict_isic(model_dir: Path, items, device, batch_size: int) -> dict:
     checkpoint = torch.load(str(model_dir / "best.pt"), map_location=device,
                             weights_only=False)
     classes = list(checkpoint.get("classes", CLASSES))
@@ -156,38 +212,111 @@ def predict_model(model_dir: Path, items, device, batch_size: int) -> dict:
     model.load_state_dict(checkpoint["model"])
     model.to(device).eval()
     temperature, bias, source = calibration_for(model_dir)
-    mel_index = classes.index("Melanoma")
     loader = DataLoader(TestImages(items, int(checkpoint.get("size", 224))),
                         batch_size=batch_size, shuffle=False, num_workers=8,
                         pin_memory=True)
-    out: dict[str, dict] = {}
-    for images, stems in loader:
-        images = images.to(device, non_blocking=True)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            logits = model(images).float()
-        logits[:, mel_index] += bias
-        probs = torch.softmax(logits / temperature, dim=1).cpu()
-        for row, stem in zip(probs, stems):
-            dist = {classes[i]: float(row[i]) for i in range(len(classes))}
-            top = max(dist, key=dist.get)
-            out[str(stem)] = {"top": top, "confidence": dist[top],
-                              "probs": dist}
+    out = _predictions_from_loader(model, loader, device, classes,
+                                   temperature, bias)
     del model
     torch.cuda.empty_cache()
     return {"predictions": out, "temperature": temperature,
             "melanoma_logit_bias": bias, "temperature_source": source,
-            "arch": checkpoint["arch"], "size": checkpoint.get("size", 224)}
+            "arch": checkpoint["arch"], "size": checkpoint.get("size", 224),
+            "metadata": "not used"}
+
+
+def predict_fast(model_dir: Path, items, device, batch_size: int) -> dict:
+    checkpoint = torch.load(str(model_dir / "best.pt"), map_location=device,
+                            weights_only=False)
+    classes = list(checkpoint.get("classes", CLASSES))
+    model = FastCNN(len(classes))
+    model.load_state_dict(checkpoint["model"])
+    model.to(device).eval()
+    temperature, bias, source = fast_calibration_for(model_dir)
+    size = int(checkpoint.get("size", 160))
+    loader = DataLoader(TestImages(items, size), batch_size=batch_size,
+                        shuffle=False, num_workers=8, pin_memory=True)
+    out = _predictions_from_loader(model, loader, device, classes,
+                                   temperature, bias)
+    del model
+    torch.cuda.empty_cache()
+    return {"predictions": out, "temperature": temperature,
+            "melanoma_logit_bias": bias, "temperature_source": source,
+            "arch": "fast_cnn", "size": size, "metadata": "not used"}
+
+
+def predict_fusion(model_dir: Path, items, device, batch_size: int) -> dict:
+    model, arch_name, classes, size = load_fusion_model(device, model_dir)
+    temperature, bias, source = fusion_calibration_for(model_dir)
+    meta_vector = encode_metadata(None).to(device)
+    loader = DataLoader(TestImages(items, size), batch_size=batch_size,
+                        shuffle=False, num_workers=8, pin_memory=True)
+    out = _predictions_from_loader(model, loader, device, classes,
+                                   temperature, bias, meta_vector)
+    del model
+    torch.cuda.empty_cache()
+    return {"predictions": out, "temperature": temperature,
+            "melanoma_logit_bias": bias, "temperature_source": source,
+            "arch": arch_name, "size": size,
+            "metadata": "none on official partition (neutral vector)"}
+
+
+def predict_ensemble(items, device, batch_size: int,
+                     fusion: dict | None = None) -> dict:
+    """Mean of the calibrated fast and fusion distributions."""
+    fast = predict_fast(FAST_DIR, items, device, batch_size)
+    if fusion is None:
+        fusion = predict_fusion(FUSION_DIR, items, device, batch_size)
+    temperature, bias, source = ensemble_calibration_for(ENSEMBLE_DIR)
+    out: dict[str, dict] = {}
+    for stem, item in fast["predictions"].items():
+        other = fusion["predictions"].get(stem)
+        if other is None:
+            continue
+        dist = ensemble_combine({"ham10000-cnn": item["probs"],
+                                 "multimodal-fusion": other["probs"]},
+                                temperature, bias)
+        top = max(dist, key=dist.get)
+        out[stem] = {"top": top, "confidence": dist[top], "probs": dist}
+    return {"predictions": out, "temperature": temperature,
+            "melanoma_logit_bias": bias, "temperature_source": source,
+            "arch": "mean_fastcnn_multimodal_8class",
+            "size": None,
+            "metadata": "none on official partition (fusion neutral vector)",
+            "members": {"fast": fast["metrics"] if "metrics" in fast else None,
+                        "fusion": fusion["metrics"] if "metrics" in fusion
+                        else None}}
+
+
+def predict_model(model_dir: Path, items, device, batch_size: int) -> dict:
+    checkpoint = torch.load(str(model_dir / "best.pt"), map_location="cpu",
+                            weights_only=False)
+    arch = str(checkpoint.get("arch", ""))
+    del checkpoint
+    if arch == "fast_cnn":
+        payload = predict_fast(model_dir, items, device, batch_size)
+    elif arch == "convnext_meta_mlp":
+        payload = predict_fusion(model_dir, items, device, batch_size)
+    else:
+        payload = predict_isic(model_dir, items, device, batch_size)
+    payload["tool"] = model_dir.name
+    return payload
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Score ISIC2019 fine-tunes on the official test split.")
-    parser.add_argument("--model-dir", nargs="+", required=True)
+        description="Score local 8-class models on the official test split.")
+    parser.add_argument("--model-dir", nargs="*", default=[],
+                        help="Model directories (ISIC, fast or fusion).")
+    parser.add_argument("--ensemble", action="store_true",
+                        help="Also score the high-tier fast+fusion ensemble.")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--out", default="")
     args = parser.parse_args()
 
+    if not args.model_dir and not args.ensemble:
+        parser.error("pass --model-dir, --ensemble, or both")
     if not torch.cuda.is_available():
         print("CUDA not available; refusing to evaluate on CPU.")
         return 1
@@ -206,6 +335,7 @@ def main() -> int:
 
     device = torch.device("cuda")
     results: dict[str, dict] = {}
+    fusion_payload: dict | None = None
     for name in args.model_dir:
         model_dir = (Path(name) if Path(name).is_absolute() else BASE_DIR / name)
         if not (model_dir / "best.pt").exists():
@@ -216,10 +346,25 @@ def main() -> int:
         payload = predict_model(model_dir, items, device, args.batch_size)
         payload["metrics"] = metrics(payload["predictions"], truth)
         payload["out_of_coverage_rows"] = excluded
-        payload["tool"] = model_dir.name
         results[model_dir.name] = payload
+        if model_dir.resolve() == FUSION_DIR.resolve():
+            fusion_payload = payload
         m = payload["metrics"]
         print(f"  {model_dir.name}: n={m['n']} acc={m['accuracy']:.4f} "
+              f"bal={m['balanced_accuracy']:.4f} MEL={m['melanoma_recall']:.4f} "
+              f"AUROC={m['melanoma_auroc']} ECE={m['ece']:.4f}")
+
+    if args.ensemble:
+        print(f"Evaluating ensemble-high on {len(items)} images ...",
+              flush=True)
+        payload = predict_ensemble(items, device, args.batch_size,
+                                   fusion=fusion_payload)
+        payload["metrics"] = metrics(payload["predictions"], truth)
+        payload["out_of_coverage_rows"] = excluded
+        results["ensemble-high"] = payload
+        payload["tool"] = "ensemble-high"
+        m = payload["metrics"]
+        print(f"  ensemble-high: n={m['n']} acc={m['accuracy']:.4f} "
               f"bal={m['balanced_accuracy']:.4f} MEL={m['melanoma_recall']:.4f} "
               f"AUROC={m['melanoma_auroc']} ECE={m['ece']:.4f}")
 
@@ -231,6 +376,9 @@ def main() -> int:
              f"Generated: {datetime.now(timezone.utc).isoformat()}",
              f"Partition: official challenge test ({len(items)} images; "
              f"{excluded} UNK rows excluded, SCC scored as the 8th class).",
+             "",
+             "The official test partition ships no clinical metadata, so "
+             "the fusion member used its neutral (unknown) metadata vector.",
              "",
              "| model | n | accuracy | balanced acc | MEL recall | MEL AUROC | ECE |",
              "|---|---|---|---|---|---|---|"]

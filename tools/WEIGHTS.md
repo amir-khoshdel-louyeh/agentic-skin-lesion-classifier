@@ -192,3 +192,8 @@ were restored on 2026-11-17; the hashes below are the current local files.
   ECE 0.0582, MEL recall 0.9667, SCC recall 0.8000 — PASSES the gate.
   The vendored cross-attention code remains only so an older checkpoint
   still loads; the 7-class `multimodal-ft` weights are no longer served.
+  Independent official test partition (6,191 eight-class rows, neutral
+  metadata because the partition ships none): accuracy 0.7183, balanced
+  0.5766, MEL recall 0.8734, SCC recall 0.4100, ECE 0.0656. The
+  240-case held-out numbers above are higher; treat this as the honest
+  cross-site reading.

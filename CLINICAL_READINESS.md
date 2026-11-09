@@ -57,6 +57,14 @@ by retraining a model.
 
 Gate: accuracy >= 0.60, ECE <= 0.10, melanoma recall >= 0.90, n >= 150.
 
+External check — official 6,191-image ISIC2019 partition (no clinical
+metadata shipped, so the fusion member used its neutral vector):
+`multimodal-fusion` 0.7183 accuracy / 0.5766 balanced / MEL 0.8734 / SCC
+0.41 / ECE 0.0656; `ensemble-high` 0.6734 / 0.5577 / 0.9103 / 0.44 /
+0.0876. Held-out accuracy does not transfer one-for-one (0.8375 /
+0.8167), and fusion melanoma recall falls just under the 0.90 floor on
+this partition.
+
 ## Minimum path from here to a clinical study
 
 1. **Freeze the intended use.** Specify indication, care setting,
