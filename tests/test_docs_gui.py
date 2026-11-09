@@ -67,6 +67,29 @@ def test_docs_gui_checks():
     check("gui-no-doctor", "doctor_role" not in gui and "PROMPT_ROLES" not in gui)
     check("gui-report-status", "latest_report" in gui)
 
+    # 2b. Case intake: any local image + metadata, persisted for rounds.
+    check("gui-custom-image", "askopenfilename" in gui
+          and "_on_pick_image" in gui and "IMAGE_SUFFIXES" in gui)
+    check("gui-custom-metadata", all(name in gui for name in
+          ("patient_var", "age_var", "sex_var", "site_var")))
+    check("gui-custom-add", "_on_add_case" in gui
+          and "_on_remove_case" in gui and "gui_custom_cases.json" in gui)
+    check("gui-combined-prompt", "write_combined_prompt" in gui
+          and "gui_cases.yaml" in gui)
+
+    # 2c. Doctor metrics: every role's three thresholds, validated on save.
+    check("gui-metrics-tab", "_build_metrics_tab" in gui
+          and '"  Doctor metrics  "' in gui)
+    check("gui-metrics-keys", all(key in gui for key in
+          ("borderline_threshold", "confidence_threshold",
+           "entropy_threshold")))
+    check("gui-metrics-validate", "validate_thresholds" in gui
+          and "_on_save_metrics" in gui and "rewrite_role_thresholds" in gui)
+    check("gui-metrics-reset", "_on_reset_metrics" in gui
+          and "DEFAULTS" in gui and "_on_check_metrics" in gui)
+    check("gui-metrics-readonly-calibration", "hash-checked" in gui
+          and "read-only" in gui)
+
     # 3. run_round emits stage progress for avatars (default off).
     orch_text = (ROOT / "orchestrator.py").read_text(encoding="utf-8")
     import inspect  # noqa: E402

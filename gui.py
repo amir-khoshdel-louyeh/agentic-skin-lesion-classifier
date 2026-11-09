@@ -1,16 +1,28 @@
 """Tkinter desktop app for the Agentic Skin Lesion Classifier.
 
-Cases-only browser: pick a case, see its image, metadata, and whether a
-round report exists. Screening rounds run via the CLI (`main.py`);
-reports land in `report/`.
+Two working surfaces:
+
+* **Main** — pick one of the 24 demo cases or add any local image with its
+  metadata, then run the full chain (Quality → Brain loop → Critic →
+  Specialists → Referee) and ask grounded questions about the completed
+  round. Reports land in `report/`.
+* **Doctor metrics** — the physician-editable thresholds in
+  `prompts/*.doctor.md` (`borderline_threshold`, `confidence_threshold`,
+  `entropy_threshold`) for every role. Values are validated with the same
+  rules the CLI uses: bounds [0.60, 0.90] and only-more-cautious edits
+  from the factory defaults. Model calibration files are hash-locked by
+  `artifacts/manifest.json` and stay read-only here.
 
 Usage: .venv/bin/python gui.py
 """
 
+import json
 import queue
+import re
 import sys
 import tempfile
 import threading
+import webbrowser
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -18,15 +30,39 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import yaml
 from PIL import Image
 
 from control.chat import latest_report
+from control.prompts import (DEFAULTS, ROLES, THRESHOLD_MAX, THRESHOLD_MIN,
+                             doctor_check, parse_thresholds,
+                             validate_thresholds)
 
 PROMPT_FILE = ROOT_DIR / "prompt.yaml"
+# Runtime artefacts (report/ is git-ignored): custom cases entered in the
+# GUI and the combined prompt file the round loader reads.
+CUSTOM_CASES_FILE = ROOT_DIR / "report" / "gui_custom_cases.json"
+COMBINED_PROMPT_FILE = ROOT_DIR / "report" / "gui_cases.yaml"
+PROMPTS_DIR = ROOT_DIR / "prompts"
 THUMB_SIZE = (300, 300)
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff",
+                  ".webp"}
+
+METRIC_KEYS = ("borderline_threshold", "confidence_threshold",
+               "entropy_threshold")
+METRIC_HELP = {
+    "borderline_threshold":
+        "Borderline floor: any verdict below it (or flagged borderline) "
+        "forces 'suspicious'. Higher = more referrals.",
+    "confidence_threshold":
+        "Minimum confidence a benign conclusion may rest on. Higher = "
+        "more referrals.",
+    "entropy_threshold":
+        "Entropy gate inside the tools; a distribution above it is "
+        "flagged borderline. Lower = more referrals.",
+}
 
 # ----- palette -----
 BG = "#f2f4f8"
@@ -38,6 +74,7 @@ GREEN_BG = "#def7ec"
 GRAY_AVATAR = "#c3c9d4"
 GREEN_AVATAR = "#12a56b"
 AMBER_BG = "#fdf6b2"
+AMBER = "#8e4b10"
 TITLE_FONT = ("TkDefaultFont", 13, "bold")
 HEAD_FONT = ("TkDefaultFont", 16, "bold")
 
@@ -53,42 +90,146 @@ STAGES = (
     ("referee", "Referee"),
 )
 
+_THRESHOLD_LINE = re.compile(
+    r"^(borderline_threshold|confidence_threshold|entropy_threshold)"
+    r"\s*:\s*[0-9]*\.?[0-9]+\s*$",
+    re.MULTILINE,
+)
+
 
 def load_records() -> list[dict]:
     records = yaml.safe_load(PROMPT_FILE.read_text(encoding="utf-8"))
     if not isinstance(records, list):
         raise ValueError("prompt.yaml must hold a list of records.")
-    return records
+    return [{"image_path": rec.get("image_path", ""),
+             "metadata": dict(rec.get("metadata") or {})}
+            for rec in records if isinstance(rec, dict)]
+
+
+def load_custom_cases() -> list[dict]:
+    """Custom cases entered in the GUI (empty when the file is absent)."""
+    path = CUSTOM_CASES_FILE
+    if not path.exists():
+        return []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, list):
+        return []
+    out = []
+    for rec in payload:
+        if isinstance(rec, dict) and isinstance(rec.get("image_path"), str):
+            out.append({"image_path": rec["image_path"],
+                        "metadata": dict(rec.get("metadata") or {})})
+    return out
+
+
+def write_custom_cases(cases: list[dict]) -> None:
+    CUSTOM_CASES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CUSTOM_CASES_FILE.write_text(
+        json.dumps(cases, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+
+
+def write_combined_prompt(records: list[dict]) -> Path:
+    """One prompt file with the demo records plus the GUI's custom cases.
+
+    Rounds are indexed, so custom cases get indices after the demo set.
+    Keeping a single merged file gives every case a stable index that
+    `run_round`, `latest_report` and the grounded Q&A all understand.
+    """
+    payload = [{"image_path": rec["image_path"],
+                "metadata": dict(rec.get("metadata") or {})}
+               for rec in records]
+    COMBINED_PROMPT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    COMBINED_PROMPT_FILE.write_text(
+        yaml.safe_dump(payload, sort_keys=False, allow_unicode=True),
+        encoding="utf-8")
+    return COMBINED_PROMPT_FILE
+
+
+def doctor_text(role: str) -> str:
+    return (PROMPTS_DIR / f"{role}.doctor.md").read_text(encoding="utf-8")
+
+
+def effective_for_role(role: str) -> dict[str, float]:
+    """Factory defaults overridden by whatever the doctor file sets."""
+    return {**DEFAULTS, **parse_thresholds(doctor_text(role))}
+
+
+def rewrite_role_thresholds(role: str, values: dict[str, float]) -> str:
+    """Doctor text with the three threshold lines set to `values`.
+
+    Comments and free-text guidance are preserved; a missing line is
+    appended. The caller validates the result before writing.
+    """
+    text = doctor_text(role)
+
+    def replace(match: re.Match) -> str:
+        key = match.group(1)
+        return f"{key}: {values[key]:.2f}"
+
+    updated = _THRESHOLD_LINE.sub(replace, text)
+    present = {m.group(1) for m in _THRESHOLD_LINE.finditer(updated)}
+    missing = [key for key in METRIC_KEYS if key not in present]
+    if missing:
+        if not updated.endswith("\n"):
+            updated += "\n"
+        updated += "\n" + "\n".join(
+            f"{key}: {values[key]:.2f}" for key in missing) + "\n"
+    return updated
 
 
 class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("Skin Lesion Classifier — Cases")
-        self.minsize(900, 600)
+        self.title("Skin Lesion Classifier — Cases & Doctor metrics")
+        self.minsize(980, 640)
         try:
             self.state("zoomed")  # open maximized
         except tk.TclError:
-            self.geometry("1180x800")
+            self.geometry("1240x840")
         self.configure(bg=BG)
         self._style()
         try:
-            self.records = load_records()
-            for i, rec in enumerate(self.records):
-                rec["_index"] = i
+            self.project_records = load_records()
+            self.custom_records = load_custom_cases()
         except Exception as exc:  # noqa: BLE001 - show and exit cleanly
             messagebox.showerror("Startup failed", str(exc))
             raise SystemExit(1)
+        self.prompt_path = write_combined_prompt(self._combined())
+        self._reindex()
         self.photo: tk.PhotoImage | None = None
         self.tmpdir = Path(tempfile.mkdtemp(prefix="skin_gui_"))
         self.preview_file = self.tmpdir / "preview.ppm"
         self.results: queue.Queue = queue.Queue()
         self._run_stem: str = ""
         self._stage_state: dict[str, dict] = {}
+        self._metric_vars: dict[tuple[str, str], tk.StringVar] = {}
         self._reset_stages()
         self._build()
+        self._load_metrics()
         self._refresh_cases()
         self.after(200, self._poll)
+
+    # ----- records -----
+    def _combined(self) -> list[dict]:
+        return self.project_records + self.custom_records
+
+    @property
+    def records(self) -> list[dict]:
+        return self._combined()
+
+    def _reindex(self) -> None:
+        for i, rec in enumerate(self.records):
+            rec["_index"] = i
+            rec["_custom"] = i >= len(self.project_records)
+
+    def _persist_cases(self) -> None:
+        write_custom_cases(self.custom_records)
+        self.prompt_path = write_combined_prompt(self._combined())
+        self._reindex()
 
     # ----- chrome -----
     def _style(self) -> None:
@@ -105,11 +246,12 @@ class App(tk.Tk):
         style.configure("Muted.TLabel", background=BG, foreground=MUTED)
         style.configure("CardMuted.TLabel", background=CARD,
                         foreground=MUTED)
+        style.configure("Warn.TLabel", background=BG, foreground=AMBER)
 
     def _build(self) -> None:
         header = ttk.Frame(self)
         header.pack(fill=tk.X, padx=12, pady=(10, 4))
-        ttk.Label(header, text="Cases",
+        ttk.Label(header, text="Agentic Skin Lesion Classifier",
                   font=HEAD_FONT).pack(side=tk.LEFT)
         ttk.Label(header, text=f"  {len(self.records)} cases",
                   style="Muted.TLabel").pack(side=tk.LEFT, pady=6)
@@ -118,17 +260,19 @@ class App(tk.Tk):
 
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True, padx=12)
-        paned.add(self._case_card(), weight=1)
+        paned.add(self._case_card(), weight=2)
         right = ttk.Frame(self)
-        paned.add(right, weight=3)
+        paned.add(right, weight=5)
         self.tabs = ttk.Notebook(right)
         self.tabs.pack(fill=tk.BOTH, expand=True)
         self._build_main_tab()
+        self._build_metrics_tab()
 
         self.status = ttk.Label(self, text="Select a case",
                                 style="Muted.TLabel", anchor=tk.W)
         self.status.pack(fill=tk.X, padx=12, pady=(4, 8))
 
+    # ----- Main tab -----
     def _build_main_tab(self) -> None:
         tab = ttk.Frame(self)
         self.tabs.add(tab, text="  Main  ")
@@ -140,9 +284,18 @@ class App(tk.Tk):
         self.start_btn = ttk.Button(bar, text="▶  Start",
                                     command=self._on_start)
         self.start_btn.pack(side=tk.LEFT, padx=12)
+        self.careful_btn = ttk.Button(bar, text="Careful run",
+                                      command=self._on_careful)
+        self.careful_btn.pack(side=tk.LEFT)
+        self.redo_btn = ttk.Button(bar, text="Redo",
+                                   command=self._on_redo)
+        self.redo_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self.report_btn = ttk.Button(bar, text="Open report",
+                                     command=self._on_open_report)
+        self.report_btn.pack(side=tk.LEFT, padx=(8, 0))
         self.main_status_var = tk.StringVar(value="Idle.")
         ttk.Label(bar, textvariable=self.main_status_var,
-                  style="Muted.TLabel").pack(side=tk.LEFT)
+                  style="Muted.TLabel").pack(side=tk.LEFT, padx=12)
         self.chain = tk.Canvas(tab, bg=CARD, highlightthickness=0,
                                height=190)
         self.chain.pack(fill=tk.X, padx=10, pady=(0, 6))
@@ -152,13 +305,12 @@ class App(tk.Tk):
         self._build_chat_box()
         self._draw_chain()
 
-    # ----- main chat box -----
     def _build_chat_box(self) -> None:
         box_frame = ttk.Frame(self.main_body)
         box_frame.pack(fill=tk.BOTH, expand=True)
         self.chat_box = tk.Text(box_frame, wrap=tk.WORD, bg=CARD,
                                 relief=tk.FLAT, state=tk.DISABLED,
-                                padx=8, pady=8, height=12,
+                                padx=8, pady=8, height=14,
                                 font=("TkDefaultFont", 9))
         scroll = ttk.Scrollbar(box_frame, command=self.chat_box.yview)
         self.chat_box.configure(yscrollcommand=scroll.set)
@@ -178,6 +330,142 @@ class App(tk.Tk):
         ttk.Button(entry_bar, text="■ Stop",
                    command=self._on_stop).pack(side=tk.LEFT, padx=(8, 0))
 
+    # ----- Doctor metrics tab -----
+    def _build_metrics_tab(self) -> None:
+        tab = ttk.Frame(self)
+        self.tabs.add(tab, text="  Doctor metrics  ")
+        pad = {"padx": 10, "pady": 4}
+        ttk.Label(tab, text="Decision thresholds (physician-editable)",
+                  font=TITLE_FONT).grid(row=0, column=0, sticky=tk.W, **pad)
+        ttk.Label(
+            tab,
+            text=("Bounds 0.60–0.90. Edits may only move toward caution "
+                  f"(defaults: borderline {DEFAULTS['borderline_threshold']}, "
+                  f"confidence {DEFAULTS['confidence_threshold']}, entropy "
+                  f"{DEFAULTS['entropy_threshold']}). Raising a floor or "
+                  "lowering entropy means more 'suspicious — refer'."),
+            wraplength=760, justify=tk.LEFT,
+            style="Muted.TLabel").grid(row=1, column=0, columnspan=4,
+                                       sticky=tk.W, **pad)
+        head = ttk.Frame(tab)
+        head.grid(row=2, column=0, columnspan=4, sticky=tk.EW, **pad)
+        for col, text in enumerate(("Role", *METRIC_KEYS, "")):
+            ttk.Label(head, text=text,
+                      font=("TkDefaultFont", 9, "bold")).grid(
+                row=0, column=col, padx=6, pady=2, sticky=tk.W)
+        for row, role in enumerate(ROLES, start=3):
+            ttk.Label(tab, text=role).grid(row=row, column=0,
+                                           sticky=tk.W, **pad)
+            for col, key in enumerate(METRIC_KEYS, start=1):
+                var = tk.StringVar()
+                self._metric_vars[(role, key)] = var
+                ttk.Spinbox(tab, from_=THRESHOLD_MIN,
+                            to=THRESHOLD_MAX, increment=0.01,
+                            textvariable=var, width=7).grid(
+                    row=row, column=col, sticky=tk.W, padx=6, pady=2)
+            ttk.Button(tab, text="Reset",
+                       command=lambda r=role: self._on_reset_metrics(r)
+                       ).grid(row=row, column=4, sticky=tk.W, padx=6)
+        buttons = ttk.Frame(tab)
+        buttons.grid(row=len(ROLES) + 3, column=0, columnspan=5,
+                     sticky=tk.W, **pad)
+        ttk.Button(buttons, text="Save thresholds",
+                   command=self._on_save_metrics).pack(side=tk.LEFT)
+        ttk.Button(buttons, text="Reload",
+                   command=self._load_metrics).pack(side=tk.LEFT, padx=8)
+        ttk.Button(buttons, text="Check all roles",
+                   command=self._on_check_metrics).pack(side=tk.LEFT)
+        self.metrics_status = tk.StringVar(value="")
+        ttk.Label(tab, textvariable=self.metrics_status,
+                  wraplength=760, justify=tk.LEFT).grid(
+            row=len(ROLES) + 4, column=0, columnspan=5, sticky=tk.W, **pad)
+        help_text = "\n".join(f"• {METRIC_HELP[key]}" for key in METRIC_KEYS)
+        ttk.Label(
+            tab,
+            text=(help_text + "\n• Model calibration files (temperature, "
+                  "melanoma bias) are hash-checked by "
+                  "artifacts/manifest.json and stay read-only; refit them "
+                  "with tools/fit_temperature.py and regenerate the "
+                  "manifest deliberately."),
+            wraplength=780, justify=tk.LEFT,
+            style="Muted.TLabel").grid(row=len(ROLES) + 5, column=0,
+                                       columnspan=5, sticky=tk.W, **pad)
+
+    def _load_metrics(self) -> None:
+        for role in ROLES:
+            effective = effective_for_role(role)
+            for key in METRIC_KEYS:
+                self._metric_vars[(role, key)].set(
+                    f"{effective[key]:.2f}")
+        self.metrics_status.set("Loaded from prompts/*.doctor.md")
+
+    def _on_check_metrics(self) -> None:
+        report = doctor_check()
+        lines = []
+        for role, info in report.items():
+            state = "OK" if info["ok"] else "FAILED"
+            line = f"{role}: {state}"
+            if info["errors"]:
+                line += " — " + "; ".join(str(e) for e in info["errors"])
+            lines.append(line)
+        self.metrics_status.set(" | ".join(lines))
+
+    def _values_for_role(self, role: str) -> dict[str, float]:
+        values: dict[str, float] = {}
+        for key in METRIC_KEYS:
+            raw = self._metric_vars[(role, key)].get().strip()
+            try:
+                values[key] = float(raw)
+            except ValueError as exc:
+                raise ValueError(
+                    f"{role}.{key}: '{raw}' is not a number") from exc
+        return values
+
+    def _on_save_metrics(self) -> None:
+        """Validate every role, then write all doctor files or none."""
+        pending: list[tuple[str, str, dict[str, float]]] = []
+        errors: list[str] = []
+        for role in ROLES:
+            try:
+                values = self._values_for_role(role)
+                updated = rewrite_role_thresholds(role, values)
+                validate_thresholds(updated, role=role)
+            except (OSError, ValueError) as exc:
+                errors.append(str(exc))
+                continue
+            pending.append((role, updated, values))
+        if errors:
+            message = "\n".join(errors)
+            self.metrics_status.set("NOT saved — " + message)
+            messagebox.showerror("Threshold check failed", message)
+            return
+        for role, updated, _values in pending:
+            (PROMPTS_DIR / f"{role}.doctor.md").write_text(
+                updated, encoding="utf-8")
+        summary = ", ".join(
+            f"{role}: {values['borderline_threshold']:.2f}/"
+            f"{values['confidence_threshold']:.2f}/"
+            f"{values['entropy_threshold']:.2f}"
+            for role, _text, values in pending)
+        self.metrics_status.set(f"Saved — {summary}")
+        self._load_metrics()
+
+    def _on_reset_metrics(self, role: str) -> None:
+        for key in METRIC_KEYS:
+            self._metric_vars[(role, key)].set(f"{DEFAULTS[key]:.2f}")
+        try:
+            values = self._values_for_role(role)
+            updated = rewrite_role_thresholds(role, values)
+            validate_thresholds(updated, role=role)
+        except (OSError, ValueError) as exc:
+            self.metrics_status.set(f"{role}: reset failed — {exc}")
+            return
+        (PROMPTS_DIR / f"{role}.doctor.md").write_text(updated,
+                                                       encoding="utf-8")
+        self.metrics_status.set(f"{role}: thresholds reset to defaults")
+        self._load_metrics()
+
+    # ----- chat -----
     def _chat_line(self, text: str, tag: str = "sys") -> None:
         self.chat_box.configure(state=tk.NORMAL)
         self.chat_box.insert(tk.END, text + "\n", tag)
@@ -367,7 +655,7 @@ class App(tk.Tk):
             pass
         self.after(200, self._poll)
 
-    def _on_start(self) -> None:
+    def _launch_round(self, careful: bool) -> None:
         rec = self._selected()
         if rec is None:
             messagebox.showinfo("No case", "Select a case first.")
@@ -377,26 +665,38 @@ class App(tk.Tk):
         self._run_stem = Path(rec["image_path"]).stem
         self._reset_stages()
         self._draw_chain()
-        self.start_btn.configure(state=tk.DISABLED)
-        self.main_status_var.set("Round started — Quality running…")
+        for button in (self.start_btn, self.careful_btn, self.redo_btn):
+            button.configure(state=tk.DISABLED)
+        mode = "careful" if careful else "standard"
+        self.main_status_var.set(f"Round started ({mode}) — Quality…")
         self.status.configure(text=f"Running round {rec['_index']}…")
         self._chat_line(
             f"── Round started on Case {rec['_index']}: "
-            f"{Path(rec['image_path']).stem} ──", "sys")
-        self._run_thread(self._round_worker, rec["_index"])
+            f"{Path(rec['image_path']).stem} ({mode}) ──", "sys")
+        self._run_thread(self._round_worker, rec, careful,
+                         str(self.prompt_path))
+
+    def _on_start(self) -> None:
+        self._launch_round(careful=False)
+
+    def _on_careful(self) -> None:
+        self._launch_round(careful=True)
+
+    def _on_redo(self) -> None:
+        self._launch_round(careful=False)
 
     @staticmethod
-    def _round_worker(index: int) -> None:
-        from orchestrator import run_round  # noqa: E402
-
-        App._queue().put(("round_done", _safe_run(index)))
+    def _round_worker(rec: dict, careful: bool, prompt_file: str) -> None:
+        App._queue().put(("round_done",
+                          _safe_run(rec["_index"], prompt_file, careful)))
 
     @staticmethod
     def _queue() -> queue.Queue:
         return _APP_QUEUE[0]
 
     def _on_round_done(self, payload: dict) -> None:
-        self.start_btn.configure(state=tk.NORMAL)
+        for button in (self.start_btn, self.careful_btn, self.redo_btn):
+            button.configure(state=tk.NORMAL)
         if payload.get("error"):
             self.main_status_var.set("Round FAILED — see terminal log.")
             self.status.configure(text="Round failed")
@@ -408,6 +708,19 @@ class App(tk.Tk):
                         "or press Stop to shut down. ──", "sys")
         self._refresh_cases()
 
+    def _on_open_report(self) -> None:
+        rec = self._selected()
+        if rec is None:
+            messagebox.showinfo("No case", "Select a case first.")
+            return
+        path = latest_report(rec["_index"])
+        if path is None:
+            messagebox.showinfo(
+                "No report", "This case has no completed round yet.")
+            return
+        webbrowser.open(path.as_uri())
+
+    # ----- case card -----
     def _case_card(self) -> ttk.Frame:
         card = ttk.Frame(style="Card.TFrame", padding=8)
         self.search_var = tk.StringVar()
@@ -417,7 +730,7 @@ class App(tk.Tk):
         search.insert(0, "Filter cases…")
         cols = ("case", "info", "status")
         self.cases = ttk.Treeview(card, columns=cols, show="headings",
-                                  height=16, selectmode="browse")
+                                  height=14, selectmode="browse")
         self.cases.heading("case", text="Case")
         self.cases.heading("info", text="Age / Sex")
         self.cases.heading("status", text="Report")
@@ -432,14 +745,147 @@ class App(tk.Tk):
         self.meta = ttk.Label(card, text="", wraplength=380,
                               justify=tk.LEFT, style="CardMuted.TLabel")
         self.meta.pack(anchor=tk.W)
+        self._build_custom_case_form(card)
         return card
+
+    def _build_custom_case_form(self, parent: ttk.Frame) -> None:
+        box = ttk.LabelFrame(parent, text="Add a case (image + metadata)",
+                             padding=6)
+        box.pack(fill=tk.X, pady=(8, 0))
+        row = ttk.Frame(box)
+        row.pack(fill=tk.X)
+        self.image_var = tk.StringVar()
+        ttk.Entry(row, textvariable=self.image_var).pack(
+            side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(row, text="Image…",
+                   command=self._on_pick_image).pack(side=tk.LEFT, padx=(6, 0))
+        grid = ttk.Frame(box)
+        grid.pack(fill=tk.X, pady=(4, 0))
+        self.patient_var = tk.StringVar(value="GUI")
+        self.age_var = tk.StringVar()
+        self.sex_var = tk.StringVar(value="female")
+        self.site_var = tk.StringVar()
+        for col, (label, var, width) in enumerate((
+                ("Patient", self.patient_var, 10),
+                ("Age", self.age_var, 5))):
+            ttk.Label(grid, text=label).grid(row=0, column=col * 2,
+                                             sticky=tk.W)
+            ttk.Entry(grid, textvariable=var,
+                      width=width).grid(row=0, column=col * 2 + 1,
+                                        sticky=tk.W, padx=(2, 8))
+        ttk.Label(grid, text="Sex").grid(row=0, column=4, sticky=tk.W)
+        ttk.Combobox(grid, textvariable=self.sex_var, width=8,
+                     values=("female", "male", "other")).grid(
+            row=0, column=5, sticky=tk.W, padx=(2, 8))
+        ttk.Label(grid, text="Site").grid(row=1, column=0, sticky=tk.W,
+                                          pady=(4, 0))
+        ttk.Entry(grid, textvariable=self.site_var, width=22).grid(
+            row=1, column=1, columnspan=3, sticky=tk.W, padx=(2, 8),
+            pady=(4, 0))
+        buttons = ttk.Frame(box)
+        buttons.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(buttons, text="Add case",
+                   command=self._on_add_case).pack(side=tk.LEFT)
+        ttk.Button(buttons, text="Remove custom case",
+                   command=self._on_remove_case).pack(side=tk.LEFT, padx=8)
+        ttk.Label(box, text="Custom cases are stored in report/ "
+                            "(git-ignored).",
+                  style="CardMuted.TLabel").pack(anchor=tk.W,
+                                                 pady=(4, 0))
+
+    def _on_pick_image(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Select a dermoscopy image",
+            filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp *.tif *.tiff "
+                                  "*.webp"),
+                       ("All files", "*.*")])
+        if path:
+            self.image_var.set(path)
+
+    def _on_add_case(self) -> None:
+        raw_image = self.image_var.get().strip()
+        if not raw_image:
+            messagebox.showerror("Missing image", "Choose an image first.")
+            return
+        image = Path(raw_image).expanduser()
+        if not image.is_absolute():
+            image = (ROOT_DIR / image)
+        image = image.resolve()
+        if not image.is_file() or image.suffix.lower() not in IMAGE_SUFFIXES:
+            messagebox.showerror(
+                "Invalid image",
+                f"Not a readable image file: {image}")
+            return
+        metadata: dict = {}
+        patient = self.patient_var.get().strip()
+        if patient:
+            metadata["patient_id"] = patient
+        age_raw = self.age_var.get().strip()
+        if age_raw:
+            try:
+                age = int(age_raw)
+            except ValueError:
+                messagebox.showerror("Invalid age", "Age must be an integer.")
+                return
+            if not 0 <= age <= 120:
+                messagebox.showerror("Invalid age",
+                                     "Age must be between 0 and 120.")
+                return
+            metadata["age"] = age
+        sex = self.sex_var.get().strip()
+        if sex:
+            metadata["sex"] = sex
+        site = self.site_var.get().strip()
+        if site:
+            metadata["site"] = site
+        record = {"image_path": str(image), "metadata": metadata}
+        try:
+            Image.open(image).verify()
+        except Exception as exc:  # noqa: BLE001 - reject unreadable files
+            messagebox.showerror("Invalid image", f"Cannot open image: {exc}")
+            return
+        self.custom_records.append(record)
+        self._persist_cases()
+        self._refresh_cases()
+        index = len(self.project_records) + len(self.custom_records) - 1
+        try:
+            self.cases.selection_set(str(index))
+            self.cases.see(str(index))
+        except tk.TclError:
+            pass
+        self.image_var.set("")
+        self.age_var.set("")
+        self.site_var.set("")
+        self.status.configure(text=f"Custom case added: {image.stem}")
+
+    def _on_remove_case(self) -> None:
+        rec = self._selected()
+        if rec is None or not rec.get("_custom"):
+            messagebox.showinfo(
+                "Nothing to remove",
+                "Select a custom case first (demo cases are read-only).")
+            return
+        stem = Path(rec["image_path"]).stem
+        if not messagebox.askyesno(
+                "Remove custom case",
+                f"Remove custom case {stem} from the GUI list?"):
+            return
+        position = rec["_index"] - len(self.project_records)
+        del self.custom_records[position]
+        self._persist_cases()
+        self._refresh_cases()
+        self.status.configure(text=f"Removed custom case {stem}")
 
     # ----- cases -----
     def _selected(self) -> dict | None:
         sel = self.cases.selection()
         if not sel:
             return None
-        return self.records[int(sel[0])]
+        index = int(sel[0])
+        for rec in self.records:
+            if rec["_index"] == index:
+                return rec
+        return None
 
     def _filtered(self) -> list[dict]:
         query = self.search_var.get().strip().lower()
@@ -456,9 +902,12 @@ class App(tk.Tk):
         for rec in self._filtered():
             meta = rec.get("metadata", {})
             done = "●" if latest_report(rec["_index"]) else "○"
+            name = Path(rec["image_path"]).stem
+            if rec.get("_custom"):
+                name = f"{name} *"
             self.cases.insert("", tk.END, iid=str(rec["_index"]), values=(
-                Path(rec["image_path"]).stem,
-                f"{meta.get('age')}, {meta.get('sex')}", done))
+                name, f"{meta.get('age', '—')}, {meta.get('sex', '—')}",
+                done))
         if keep is not None:
             try:
                 self.cases.selection_set(str(keep["_index"]))
@@ -473,12 +922,16 @@ class App(tk.Tk):
             self.main_case_var.set(
                 f"Case {rec['_index']}: {Path(rec['image_path']).stem}")
         self.meta.configure(text=" · ".join(
-            f"{k}: {v}" for k, v in rec.get("metadata", {}).items()))
+            f"{k}: {v}" for k, v in rec.get("metadata", {}).items())
+            or "(no metadata)")
         self.status.configure(
             text=f"Case {rec['_index']}: {Path(rec['image_path']).stem}")
         try:
             # No ImageTk on this runtime: PPM round-trip, natively readable.
-            img = Image.open(ROOT_DIR / rec["image_path"]).convert("RGB")
+            image_path = Path(rec["image_path"])
+            if not image_path.is_absolute():
+                image_path = ROOT_DIR / image_path
+            img = Image.open(image_path).convert("RGB")
             img.thumbnail(THUMB_SIZE)
             img.save(self.preview_file, "PPM")
             self.photo = tk.PhotoImage(file=str(self.preview_file))
@@ -490,14 +943,18 @@ class App(tk.Tk):
 _APP_QUEUE: list[queue.Queue] = []
 
 
-def _safe_run(index: int):
+def _safe_run(index: int, prompt_file: str | None = None,
+              careful: bool = False):
     try:
         from orchestrator import run_round  # noqa: E402
 
         def _emit(stage: str, payload: dict) -> None:
             App._queue().put(("stage", (stage, payload)))
 
-        return {"report": str(run_round(index, on_stage=_emit))}
+        kwargs = {"on_stage": _emit, "careful": careful}
+        if prompt_file:
+            kwargs["prompt_file"] = prompt_file
+        return {"report": str(run_round(index, **kwargs))}
     except Exception as exc:  # noqa: BLE001 - marshalled to the UI
         return {"error": str(exc)[:500]}
 
