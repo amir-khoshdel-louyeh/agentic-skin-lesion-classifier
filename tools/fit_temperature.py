@@ -25,7 +25,45 @@ from control.calibration import (  # noqa: E402
     fit_sensitive_calibration,
 )
 from control.eval import image_path_for_stem, split_for_training  # noqa: E402
-from tools.isic_common import probabilities  # noqa: E402
+
+
+def build_predictor(model_dir: Path):
+    """Return predict(stem, image_path) for any 8-class checkpoint format.
+
+    The ISIC fine-tunes, the compact fast CNN and the fusion model all
+    store `arch` in best.pt; dispatch on it so one fitting routine serves
+    every checkpoint that serves a diagnostic tool.
+    """
+    import torch
+
+    checkpoint = torch.load(str(model_dir / "best.pt"), map_location="cpu",
+                            weights_only=False)
+    arch = str(checkpoint.get("arch", ""))
+    del checkpoint
+
+    if arch == "fast_cnn":
+        from tools.fast_cnn_common import probabilities as fast_prob
+
+        def predict(stem: str, image_path: str):
+            return fast_prob(image_path, model_dir=model_dir,
+                             temperature=1.0, melanoma_bias=0.0)
+    elif arch == "cross_attention_fusion":
+        from tools.multimodal_common import load_metadata
+        from tools.multimodal_common import probabilities as mm_prob
+
+        table = load_metadata()
+
+        def predict(stem: str, image_path: str):
+            return mm_prob(image_path, table.get(stem, {}),
+                           model_dir=model_dir, temperature=1.0,
+                           melanoma_bias=0.0)
+    else:
+        from tools.isic_common import probabilities as isic_prob
+
+        def predict(stem: str, image_path: str):
+            return isic_prob(model_dir, image_path, temperature=1.0,
+                             melanoma_bias=0.0)
+    return predict
 
 
 def main() -> int:
@@ -46,13 +84,13 @@ def main() -> int:
     _, calibration, _, _ = split_for_training(
         heldout_per_class=max(args.per_class, 30),
         cal_per_class=args.per_class)
+    predict = build_predictor(model_dir)
     probs_by_stem: dict[str, dict[str, float]] = {}
     for i, (stem, _) in enumerate(calibration, 1):
         image = image_path_for_stem(stem)
         if image is None:
             continue
-        probs_by_stem[stem] = probabilities(
-            model_dir, str(image), temperature=1.0, melanoma_bias=0.0)
+        probs_by_stem[stem] = predict(stem, str(image))
         if i % 50 == 0:
             print(f"  {i}/{len(calibration)}", flush=True)
 

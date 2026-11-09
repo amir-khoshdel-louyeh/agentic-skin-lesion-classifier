@@ -32,6 +32,9 @@ tools:
     requires: [image]
     produces: [screening_verdict]
     modality: image
+    # 8-class MobileNetV3-Large retrain (2026-11-22): acc 0.7000, ECE
+    # 0.0864, MEL 0.9667, SCC 0.6000 — PASS. Serves
+    # models/derm-cnn-8class/best.pt; skin-lesion-fast is the same net.
     calibrated: true
     vram_budget_gb: 1.0
     tier: tier1_fast
