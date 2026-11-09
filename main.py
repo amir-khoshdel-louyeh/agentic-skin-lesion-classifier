@@ -134,16 +134,15 @@ def main() -> None:
             failed = failed or not info["ok"]
         raise SystemExit(1 if failed else 0)
     if args.ask:
-        if args.record is None or not args.question:
-            raise SystemExit("--ask requires --record <index> and "
-                             "--question <text>.")
-        from control.controller import ask, load_case
+        if not args.question:
+            raise SystemExit("--ask requires --question <text>.")
+        from control.doctor_qa import answer as doctor_answer
 
-        try:
-            state = load_case(args.record)
-        except FileNotFoundError as exc:
-            raise SystemExit(str(exc)) from exc
-        print(ask(state, args.question, agent_id=args.agent_id))
+        payload = doctor_answer(args.question, record_index=args.record,
+                                agent_id=args.agent_id)
+        print(payload["answer"])
+        if payload.get("cites"):
+            print("\nSources: " + "; ".join(payload["cites"]))
         return
     if args.redo or args.careful:
         if args.record is None:

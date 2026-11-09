@@ -145,6 +145,19 @@ The trainer writes `models/derm-cnn-8class/best.pt` and `meta.json`; the fit add
 - The 2026-11-22 retrain rebuilt every remaining tier on all eight classes. Held-out (240 cases): ResNet-50 **0.6917** (ECE 0.0856, MEL 0.90, SCC 0.467), ViT-B/16 **0.7125** (0.0692, 0.90, 0.700), EfficientNet-B4 **0.6542** (0.0956, 0.9667, 0.633), B0 mid tier **0.7750** (0.0626, 0.90, 0.633) and MobileNetV3 fast tier **0.7000** (0.0864, 0.9667, 0.600) all pass. The 2026-11-22 fusion upgrade then replaced the from-scratch cross-attention head with a frozen ConvNeXt-Tiny feature extractor plus a clinical-metadata MLP head: fusion **0.8375** (ECE 0.0582, MEL 0.9667, SCC 0.800), the high-tier ensemble **0.8167** (0.0523, 0.9667, 0.800) and image-only `skin-lesion-high` **0.7667** (0.0647, 0.9667, 0.800) now pass the gate too. On the official 6,191-image test partition — which ships no clinical metadata, so fusion used its neutral vector — fusion scores **0.7183** accuracy (balanced 0.5766, MEL 0.8734, SCC 0.41, ECE 0.0656) and the ensemble **0.6734** (0.5577, 0.9103, 0.44, 0.0876).
 - `.venv/bin/python -m pytest tests -q` runs the fast tier and reports **47 passed** (integration and live tests deselected). `RUN_LIVE_TESTS=1 .venv/bin/python -m pytest -m live -q` runs the opt-in live contract test. The checkpoint-backed receipt test uses the local triage checkpoint; no fast test starts a model.
 
+## Doctor Q&A tool
+
+`tools/doctor_qa.py` answers a physician's free-text question about a completed round. It first assembles a read-only evidence bundle from the stored round report, per-round audit receipts, the doctor's effective thresholds, the calibration gates and the model-power measurements, then lets the LLM phrase the answer under a locked contract: every claim must cite stored evidence, stored numbers may not be recomputed, and the recorded decision cannot be changed or re-argued. If the evidence cannot answer the question it says `Not in the record — missing evidence: ...`; if the backend fails or returns malformed JSON it falls back to a deterministic answer that restates the decision, receipts and thresholds.
+
+```bash
+.venv/bin/python tools/doctor_qa.py --ask "Which rule fired and which tools reported?" --record 3
+.venv/bin/python tools/doctor_qa.py --ask "Why was this referred?" --text
+.venv/bin/python tools/doctor_qa.py --context --record 3   # evidence bundle, no LLM
+.venv/bin/python tools/doctor_qa.py --sources               # what can be cited
+```
+
+Without `--record` the newest stored round is used. The GUI chat box and `main.py --ask` use the same grounding. The tool is read-only and research-use only — not a medical diagnosis.
+
 ## Model power
 
 `tools/ensemble_power.py` compares single checkpoints, flip test-time augmentation (TTA) and calibrated five-checkpoint ensembles on the official 6,191-image ISIC2019 test partition. That partition was never used for training, checkpoint selection or calibration, and the ensemble weights (plus any melanoma sensitivity bias) are fitted on the disjoint 261-case calibration split, so the numbers below are out-of-sample.

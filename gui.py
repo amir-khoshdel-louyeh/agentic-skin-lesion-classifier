@@ -534,19 +534,19 @@ class App(tk.Tk):
 
     @staticmethod
     def _ask_worker(index: int, question: str) -> None:
-        from control.controller import ask, load_case  # noqa: E402
+        from control.doctor_qa import answer  # noqa: E402
 
         try:
-            state = load_case(index)
-        except FileNotFoundError as exc:
-            App._queue().put(("chat_done", {"ok": False,
-                                            "text": str(exc)}))
-            return
-        try:
-            App._queue().put(("chat_done", {"ok": True,
-                                            "text": ask(state, question)}))
+            payload = answer(question, record_index=index)
         except Exception as exc:  # noqa: BLE001 - report to the UI
             App._queue().put(("chat_done", {"ok": False, "text": str(exc)}))
+            return
+        text = payload.get("answer", "")
+        if payload.get("cites"):
+            text += "\n\nSources: " + "; ".join(payload["cites"])
+        if payload.get("mode") != "llm":
+            text += "\n\n(mode: deterministic fallback)"
+        App._queue().put(("chat_done", {"ok": True, "text": text}))
 
     def _on_chat_done(self, payload: dict) -> None:
         prefix = "Assistant: " if payload["ok"] else "Error: "
