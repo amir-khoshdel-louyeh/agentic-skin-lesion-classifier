@@ -32,7 +32,7 @@ from control.calibration import (  # noqa: E402
 from control.eval import image_path_for_stem, split_for_training  # noqa: E402
 
 
-def build_predictor(model_dir: Path):
+def build_predictor(model_dir: Path, center_crop: bool = False):
     """Return predict(stem, image_path) for any 8-class checkpoint format.
 
     The ISIC fine-tunes, the compact fast CNN and the fusion model all
@@ -67,7 +67,7 @@ def build_predictor(model_dir: Path):
 
         def predict(stem: str, image_path: str):
             return isic_prob(model_dir, image_path, temperature=1.0,
-                             melanoma_bias=0.0)
+                             melanoma_bias=0.0, center_crop=center_crop)
     return predict
 
 
@@ -91,6 +91,9 @@ def main() -> int:
     parser.add_argument("--per-class", type=int, default=30)
     parser.add_argument("--target-melanoma-recall", type=float,
                         default=TARGET_MELANOMA_RECALL)
+    parser.add_argument("--crop-eval", action="store_true",
+                        help="Fit against an undistorted center crop "
+                             "instead of squashing to a square.")
     parser.add_argument("--out", default="")
     args = parser.parse_args()
 
@@ -100,10 +103,13 @@ def main() -> int:
         if "ensemble" not in model_dir.name:
             raise SystemExit(f"No checkpoint at {model_dir / 'best.pt'}")
         # The ensemble has no single checkpoint: fit the averaged members.
+        if args.crop_eval:
+            raise SystemExit(
+                "--crop-eval is not supported for the ensemble fit")
         model_dir.mkdir(parents=True, exist_ok=True)
         predict = build_ensemble_predictor()
     else:
-        predict = build_predictor(model_dir)
+        predict = build_predictor(model_dir, args.crop_eval)
 
     _, calibration, _, _ = split_for_training(
         heldout_per_class=max(args.per_class, 30),

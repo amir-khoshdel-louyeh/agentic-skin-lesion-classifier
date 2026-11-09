@@ -85,9 +85,10 @@ N_BINS = 15
 
 
 class TestImages(Dataset):
-    def __init__(self, items: list[tuple[str, Path]], size: int):
+    def __init__(self, items: list[tuple[str, Path]], size: int,
+                 center_crop: bool = False):
         self.items = items
-        self.transform = eval_transform(size)
+        self.transform = eval_transform(size, center_crop)
 
     def __len__(self) -> int:
         return len(self.items)
@@ -204,7 +205,8 @@ def _predictions_from_loader(model, loader, device, classes, temperature,
     return out
 
 
-def predict_isic(model_dir: Path, items, device, batch_size: int) -> dict:
+def predict_isic(model_dir: Path, items, device, batch_size: int,
+                 center_crop: bool = False) -> dict:
     checkpoint = torch.load(str(model_dir / "best.pt"), map_location=device,
                             weights_only=False)
     classes = list(checkpoint.get("classes", CLASSES))
@@ -212,9 +214,10 @@ def predict_isic(model_dir: Path, items, device, batch_size: int) -> dict:
     model.load_state_dict(checkpoint["model"])
     model.to(device).eval()
     temperature, bias, source = calibration_for(model_dir)
-    loader = DataLoader(TestImages(items, int(checkpoint.get("size", 224))),
-                        batch_size=batch_size, shuffle=False, num_workers=8,
-                        pin_memory=True)
+    loader = DataLoader(
+        TestImages(items, int(checkpoint.get("size", 224)), center_crop),
+        batch_size=batch_size, shuffle=False, num_workers=8,
+        pin_memory=True)
     out = _predictions_from_loader(model, loader, device, classes,
                                    temperature, bias)
     del model
@@ -288,7 +291,8 @@ def predict_ensemble(items, device, batch_size: int,
                         else None}}
 
 
-def predict_model(model_dir: Path, items, device, batch_size: int) -> dict:
+def predict_model(model_dir: Path, items, device, batch_size: int,
+                  center_crop: bool = False) -> dict:
     checkpoint = torch.load(str(model_dir / "best.pt"), map_location="cpu",
                             weights_only=False)
     arch = str(checkpoint.get("arch", ""))
@@ -298,7 +302,8 @@ def predict_model(model_dir: Path, items, device, batch_size: int) -> dict:
     elif arch == "convnext_meta_mlp":
         payload = predict_fusion(model_dir, items, device, batch_size)
     else:
-        payload = predict_isic(model_dir, items, device, batch_size)
+        payload = predict_isic(model_dir, items, device, batch_size,
+                               center_crop)
     payload["tool"] = model_dir.name
     return payload
 
@@ -312,6 +317,9 @@ def main() -> int:
                         help="Also score the high-tier fast+fusion ensemble.")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--crop-eval", action="store_true",
+                        help="Score with an undistorted center crop instead "
+                             "of squashing to a square.")
     parser.add_argument("--out", default="")
     args = parser.parse_args()
 
@@ -343,7 +351,8 @@ def main() -> int:
             continue
         print(f"Evaluating {model_dir.name} on {len(items)} images ...",
               flush=True)
-        payload = predict_model(model_dir, items, device, args.batch_size)
+        payload = predict_model(model_dir, items, device, args.batch_size,
+                                args.crop_eval)
         payload["metrics"] = metrics(payload["predictions"], truth)
         payload["out_of_coverage_rows"] = excluded
         results[model_dir.name] = payload

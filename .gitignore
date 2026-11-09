@@ -71,6 +71,7 @@ outputs/
 output/
 logs/
 *.log
+experiments/
 
 # Local LLM tooling
 ollama/

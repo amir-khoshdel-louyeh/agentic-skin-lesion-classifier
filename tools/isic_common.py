@@ -22,6 +22,7 @@ from pathlib import Path
 import torch
 from PIL import Image, ImageOps
 from torchvision import models, transforms
+from torchvision.transforms import functional as TF
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -80,7 +81,8 @@ def calibration_for(model_dir: Path) -> tuple[float, float, str]:
 def probabilities(model_dir: Path, image_path: str,
                   device: torch.device | None = None,
                   temperature: float | None = None,
-                  melanoma_bias: float | None = None) -> dict[str, float]:
+                  melanoma_bias: float | None = None,
+                  center_crop: bool = False) -> dict[str, float]:
     """Class distribution in-process (build scripts: temperature fits).
 
     Same checkpoint, transform, temperature and melanoma bias as the CLI
@@ -103,7 +105,8 @@ def probabilities(model_dir: Path, image_path: str,
         model.to(device).eval()
         image = ImageOps.exif_transpose(
             Image.open(image_path)).convert("RGB")
-        inputs = eval_transform(int(checkpoint.get("size", 224))) (
+        inputs = eval_transform(int(checkpoint.get("size", 224)),
+                                center_crop)(
             image).unsqueeze(0).to(device)  # noqa: E211 - shared helper
         with torch.no_grad():
             logits = model(inputs)
@@ -116,13 +119,38 @@ def probabilities(model_dir: Path, image_path: str,
             torch.cuda.empty_cache()
 
 
-def eval_transform(size: int):
-    return transforms.Compose([
+def square_center_crop(image):
+    """Crop the largest centered square, preserving pixel scale.
+
+    `Resize((size, size))` squashes a 600x450 or 1024x768 frame into a
+    square, which distorts lesion geometry and, for the 4:3 frames that
+    are 30% of the fit pool, throws away the shorter axis' detail at a
+    different rate than the longer one. Training already uses
+    RandomResizedCrop, which never distorts, so cropping to a square
+    makes the eval path match the geometry it was trained on.
+    """
+    width, height = image.size
+    return TF.center_crop(image, min(width, height))
+
+
+def eval_transform(size: int, center_crop: bool = False):
+    """Default squashes to a square; center_crop keeps the aspect ratio.
+
+    center_crop defaults to False because every served ISIC checkpoint was
+    trained, selected and calibrated against the squashing transform;
+    switching it for them without refitting calibration.json would silently
+    move their predictions.
+    """
+    steps = []
+    if center_crop:
+        steps.append(transforms.Lambda(square_center_crop))
+    steps += [
         transforms.Resize((size, size)),
         transforms.ToTensor(),
         transforms.Normalize([0.485, 0.456, 0.406],
                              [0.229, 0.224, 0.225]),
-    ])
+    ]
+    return transforms.Compose(steps)
 
 
 def main(tool_name: str, model_dir_name: str, tier: str,

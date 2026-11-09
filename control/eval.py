@@ -152,38 +152,130 @@ def image_path_for_stem(stem: str, root: Path = ROOT_DIR) -> Path | None:
     return image_index(str(root.resolve())).get(stem)
 
 
+@lru_cache(maxsize=4)
+def lesion_index(root_str: str) -> dict[str, str]:
+    """Map image stems to lesion IDs. A missing ID becomes image-specific."""
+    root = Path(root_str)
+    path = root / "dataset" / "ISIC2019_full" / "ISIC_2019_Training_Metadata.csv"
+    out: dict[str, str] = {}
+    if not path.exists():
+        return out
+    with path.open(encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            stem = str(row.get("image") or "").strip()
+            lesion = str(row.get("lesion_id") or "").strip()
+            if stem:
+                out[stem] = lesion if lesion else f"__image__:{stem}"
+    return out
+
+
+def lesion_id_for_stem(stem: str, root: Path = ROOT_DIR) -> str:
+    """Return the lesion group for a stem, with a stem-specific fallback."""
+    index = lesion_index(str(root.resolve()))
+    return index.get(stem, f"__image__:{stem}")
+
+
+def lesion_ids_for_cases(
+    cases: list[tuple[str, str]],
+    root: Path = ROOT_DIR,
+) -> set[str]:
+    return {lesion_id_for_stem(stem, root) for stem, _ in cases}
+
+
+def _group_cases(
+    cases: list[tuple[str, str]],
+    rng: random.Random,
+    root: Path = ROOT_DIR,
+) -> list[list[tuple[str, str]]]:
+    """Group all diagnoses/images belonging to the same lesion."""
+    by_lesion: dict[str, list[tuple[str, str]]] = {}
+    for stem, label in cases:
+        lesion = lesion_id_for_stem(stem, root)
+        by_lesion.setdefault(lesion, []).append((stem, label))
+    groups = list(by_lesion.values())
+    rng.shuffle(groups)
+    return groups
+
+
+def _take_groups_by_class(
+    cases: list[tuple[str, str]],
+    target_by_label: dict[str, int],
+    rng: random.Random,
+    root: Path = ROOT_DIR,
+) -> dict[str, list[tuple[str, str]]]:
+    """Take enough lesion groups for each label and keep all whole lesions."""
+    remaining = list(cases)
+    allocated: dict[str, list[tuple[str, str]]] = {}
+    for label in SPLIT_ORDER:
+        target = target_by_label.get(label, 0)
+        if target <= 0:
+            allocated[label] = []
+            continue
+        groups = _group_cases(remaining, rng, root)
+        selected: list[tuple[str, str]] = []
+        selected_lesions: set[str] = set()
+        count = 0
+        for group in groups:
+            if count >= target:
+                break
+            if not any(case_label == label for _, case_label in group):
+                continue
+            selected.extend(group)
+            selected_lesions.update(
+                lesion_id_for_stem(stem, root) for stem, _ in group
+            )
+            count += sum(case_label == label for _, case_label in group)
+        allocated[label] = selected
+        remaining = [
+            case for case in remaining
+            if lesion_id_for_stem(case[0], root) not in selected_lesions
+        ]
+    return allocated
+
+
 def heldout_split(
     seed: int = HELDOUT_SEED,
     per_class: int = HELDOUT_PER_CLASS,
     root: Path = ROOT_DIR,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Stratified (stem, label) split: (fit_pool, heldout).
-
-    Deterministic in `seed`. Held-out takes `per_class` stems per class;
-    prompt demo stems never enter the fit pool. UNK rows have no diagnosis
-    and are excluded from both. Classes are visited in schema order, with
-    SCC last, so adding it leaves every earlier class's split unchanged.
-    """
+    """Stratified lesion-group split: (fit_pool, heldout)."""
     gt = load_ground_truth(root)
     demo_stems = prompt_stems(root)
-    by_class: dict[str, list[str]] = {}
+    eligible: list[tuple[str, str]] = []
     for stem, label in gt.items():
         if stem in demo_stems:
             continue
         if image_path_for_stem(stem, root) is None:
             continue
-        by_class.setdefault(label, []).append(stem)
+        eligible.append((stem, label))
     rng = random.Random(seed)
-    heldout: list[tuple[str, str]] = []
-    fit: list[tuple[str, str]] = []
+    remaining = list(eligible)
+    heldout_stems: set[str] = set()
+    heldout_lesions: set[str] = set()
     for label in SPLIT_ORDER:
-        stems = sorted(by_class.get(label, []))
-        if not stems:
-            continue
-        rng.shuffle(stems)
-        take = min(per_class, len(stems))
-        heldout += [(s, label) for s in stems[:take]]
-        fit += [(s, label) for s in stems[take:]]
+        groups = _group_cases(remaining, rng, root)
+        count = 0
+        for group in groups:
+            if count >= per_class:
+                break
+            if not any(case_label == label for _, case_label in group):
+                continue
+            lesions = {
+                lesion_id_for_stem(stem, root) for stem, _ in group
+            }
+            if lesions & heldout_lesions:
+                continue
+            for stem, case_label in group:
+                heldout_stems.add(stem)
+                heldout_lesions.update(lesions)
+                if case_label == label:
+                    count += 1
+        remaining = [
+            case for case in remaining
+            if lesion_id_for_stem(case[0], root) not in heldout_lesions
+        ]
+    heldout = [case for case in eligible if case[0] in heldout_stems]
+    fit = [case for case in eligible if case[0] not in heldout_stems]
     rng.shuffle(heldout)
     rng.shuffle(fit)
     return fit, heldout
@@ -197,33 +289,75 @@ def split_for_training(
     root: Path = ROOT_DIR,
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]],
            list[tuple[str, str]], list[tuple[str, str]]]:
-    """Deterministic (train, calibration, val, heldout) for local fits.
-
-    Held-out stays untouched by training and by temperature fitting: the
-    fit pool is carved into train / calibration (temperature) / val
-    (checkpoint selection), all stratified and disjoint. Demo stems stay
-    excluded through `heldout_split`.
-    """
+    """Deterministic lesion-group (train, cal, val, heldout) split."""
     fit, heldout = heldout_split(seed=seed, per_class=heldout_per_class,
                                  root=root)
-    by_class: dict[str, list[str]] = {}
-    for stem, label in fit:
-        by_class.setdefault(label, []).append(stem)
     rng = random.Random(CALIBRATION_SEED)
-    train: list[tuple[str, str]] = []
-    calibration: list[tuple[str, str]] = []
-    val: list[tuple[str, str]] = []
-    for label in SPLIT_ORDER:
-        stems = sorted(by_class.get(label, []))
-        if not stems:
-            continue
-        rng.shuffle(stems)
-        val += [(s, label) for s in stems[:val_per_class]]
-        calibration += [(s, label)
-                        for s in stems[val_per_class:val_per_class + cal_per_class]]
-        train += [(s, label)
-                  for s in stems[val_per_class + cal_per_class:]]
+    val_allocated = _take_groups_by_class(
+        fit,
+        {label: val_per_class for label in SPLIT_ORDER},
+        rng,
+        root,
+    )
+    val = [case for label in SPLIT_ORDER for case in val_allocated[label]]
+    val_lesions = lesion_ids_for_cases(val, root)
+    remaining = [
+        case for case in fit
+        if lesion_id_for_stem(case[0], root) not in val_lesions
+    ]
+    calibration_allocated = _take_groups_by_class(
+        remaining,
+        {label: cal_per_class for label in SPLIT_ORDER},
+        rng,
+        root,
+    )
+    calibration = [
+        case for label in SPLIT_ORDER
+        for case in calibration_allocated[label]
+    ]
+    calibration_lesions = lesion_ids_for_cases(calibration, root)
+    train = [
+        case for case in remaining
+        if lesion_id_for_stem(case[0], root) not in calibration_lesions
+    ]
     rng.shuffle(train)
     rng.shuffle(calibration)
     rng.shuffle(val)
     return train, calibration, val, heldout
+
+
+def grouped_cv_splits(
+    n_splits: int = 5,
+    seed: int = HELDOUT_SEED,
+    heldout_per_class: int = 30,
+    root: Path = ROOT_DIR,
+) -> list[tuple[list[tuple[str, str]], list[tuple[str, str]]]]:
+    """Generate grouped CV splits over the final fit pool."""
+    if n_splits < 2:
+        raise ValueError("n_splits must be at least 2")
+    fit, _ = heldout_split(
+        seed=seed,
+        per_class=heldout_per_class,
+        root=root,
+    )
+    try:
+        from sklearn.model_selection import StratifiedGroupKFold
+    except ImportError as exc:
+        raise RuntimeError("scikit-learn is required for grouped CV") from exc
+
+    stems = [stem for stem, _ in fit]
+    labels = [label for _, label in fit]
+    groups = [lesion_id_for_stem(stem, root) for stem in stems]
+    splitter = StratifiedGroupKFold(
+        n_splits=n_splits,
+        shuffle=True,
+        random_state=seed,
+    )
+    out: list[
+        tuple[list[tuple[str, str]], list[tuple[str, str]]]
+    ] = []
+    for train_positions, val_positions in splitter.split(stems, labels, groups):
+        train = [(stems[i], labels[i]) for i in train_positions]
+        val = [(stems[i], labels[i]) for i in val_positions]
+        out.append((train, val))
+    return out

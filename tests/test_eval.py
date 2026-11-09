@@ -18,11 +18,14 @@ import yaml  # noqa: E402
 import benchmark  # noqa: E402
 from control.eval import (  # noqa: E402
     PROMPT_STEMS,
+    grouped_cv_splits,
     heldout_split,
     image_path_for_stem,
+    lesion_ids_for_cases,
     load_ground_truth,
     prompt_stems,
     score,
+    split_for_training,
 )
 from control.manifest import load_manifest  # noqa: E402
 from control.schemas import HAM10000_CLASSES  # noqa: E402
@@ -79,7 +82,35 @@ def test_eval_checks():
     for _, label in held1:
         per_class[label] = per_class.get(label, 0) + 1
     check("split-stratified", set(per_class) == set(HAM10000_CLASSES)
-          and all(v <= 25 for v in per_class.values()), str(per_class))
+          and all(v <= 30 for v in per_class.values()), str(per_class))
+
+    # 3b. Split and CV partitions must be disjoint at lesion level.
+    train, calibration, val, heldout = split_for_training()
+    partitions = {
+        "train": train,
+        "calibration": calibration,
+        "val": val,
+        "heldout": heldout,
+    }
+    lesion_sets = {
+        name: lesion_ids_for_cases(cases)
+        for name, cases in partitions.items()
+    }
+    for i, left in enumerate(("train", "calibration", "val", "heldout")):
+        for right in ("train", "calibration", "val", "heldout")[i + 1:]:
+            overlap = lesion_sets[left] & lesion_sets[right]
+            check(f"split-no-lesion-overlap:{left}-{right}",
+                  not overlap,
+                  f"{len(overlap)} lesion IDs")
+
+    folds = grouped_cv_splits(n_splits=5)
+    check("grouped-cv-five-folds", len(folds) == 5, str(len(folds)))
+    for fold_index, (fold_train, fold_val) in enumerate(folds, 1):
+        overlap = (lesion_ids_for_cases(fold_train)
+                   & lesion_ids_for_cases(fold_val))
+        check(f"grouped-cv-no-lesion-overlap:{fold_index}",
+              not overlap,
+              f"{len(overlap)} lesion IDs")
 
     # 4. Scoring: accuracy + per-class, missing stems ignored.
     preds = {"a": ("Melanoma", 0.9), "b": ("Melanoma", 0.8),

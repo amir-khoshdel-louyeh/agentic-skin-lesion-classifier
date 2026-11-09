@@ -48,6 +48,7 @@ if str(BASE_DIR) not in sys.path:
 
 from control.eval import image_path_for_stem, split_for_training  # noqa: E402
 from control.schemas import HAM10000_CLASSES  # noqa: E402
+from tools.isic_common import eval_transform  # noqa: E402
 
 CLASSES = list(HAM10000_CLASSES)
 CLASS_TO_IDX = {name: i for i, name in enumerate(CLASSES)}
@@ -67,6 +68,18 @@ ARCHS = {
 # these are the pretrained models the retrain tier uses to lift accuracy
 # above the older ResNet/EfficientNet-B4 baselines.
 MODERN_ARCHS = ("convnext_tiny", "convnext_small", "swin_t")
+
+# bf16 convolution kernels on this card prefer NHWC. Measured fwd+bwd
+# speedups on the RTX 5070 Laptop: EfficientNet-B0 1.57x, B4 1.56x,
+# ResNet-50 1.36x, ConvNeXt-Tiny 1.08x, ConvNeXt-Small / Swin-T 1.00x.
+# ViT-B/16 is GEMM-bound and measured 0.96x, so it stays contiguous.
+# Weight layout does not change the saved state_dict, so checkpoints stay
+# readable by the serving wrappers either way.
+CHANNELS_LAST_ARCHS = ("efficientnet", "resnet", "convnext", "swin")
+
+
+def uses_channels_last(arch: str) -> bool:
+    return arch.startswith(CHANNELS_LAST_ARCHS)
 
 # Output directories match the manifest/tool names (kebab-case), not the
 # torchvision architecture identifiers.
@@ -92,8 +105,11 @@ class SkinDataset(Dataset):
 
     def __getitem__(self, i: int):
         stem, label = self.cases[i]
-        image = ImageOps.exif_transpose(Image.open(image_path_for_stem(stem)))
-        return self.transform(image.convert("RGB")), CLASS_TO_IDX[label]
+        # Close the JPEG handle: 25k lazy opens per epoch otherwise pile up
+        # file descriptors across the persistent worker processes.
+        with Image.open(image_path_for_stem(stem)) as raw:
+            image = ImageOps.exif_transpose(raw).convert("RGB")
+        return self.transform(image), CLASS_TO_IDX[label]
 
 
 def build_model(arch: str, num_classes: int = len(CLASSES)) -> nn.Module:
@@ -112,10 +128,20 @@ def build_model(arch: str, num_classes: int = len(CLASSES)) -> nn.Module:
                                         num_classes)
     elif arch.startswith("swin"):
         model.head = nn.Linear(model.head.in_features, num_classes)
+    if uses_channels_last(arch):
+        model = model.to(memory_format=torch.channels_last)
     return model
 
 
-def transforms_for(size: int):
+def move_images(images: torch.Tensor, device: torch.device,
+                channels_last: bool) -> torch.Tensor:
+    if channels_last:
+        return images.to(device, non_blocking=True,
+                         memory_format=torch.channels_last)
+    return images.to(device, non_blocking=True)
+
+
+def transforms_for(size: int, center_crop: bool = False):
     # TrivialAugmentWide + RandomErasing replace the earlier fixed
     # rotation/jitter stack: both are stronger, data-driven augmentation
     # policies that consistently help dermoscopy fine-tunes, and neither
@@ -127,17 +153,20 @@ def transforms_for(size: int):
         transforms.RandomVerticalFlip(),
         transforms.TrivialAugmentWide(),
         transforms.ToTensor(),
-        transforms.RandomErasing(p=0.25, scale=(0.02, 0.15), value=0),
         transforms.Normalize([0.485, 0.456, 0.406],
                              [0.229, 0.224, 0.225]),
+        # Erase AFTER Normalize, as tools/train_extra.py already does: a
+        # value=0 patch in [0, 1] space normalizes to a saturated dark
+        # square (~-2.1 sigma) that teaches an occlusion artifact. The
+        # default fill is the normalized mean, i.e. a neutral grey blob.
+        # Measured, ConvNeXt-Tiny 10 ep seed 42, 6191-row official test:
+        # this order gives MEL 0.819 / bal 0.616 / AUROC 0.926 vs
+        # 0.799 / 0.611 / 0.917 for value=0 before Normalize.
+        transforms.RandomErasing(p=0.25, scale=(0.02, 0.15)),
     ])
-    eval_tf = transforms.Compose([
-        transforms.Resize((size, size)),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406],
-                             [0.229, 0.224, 0.225]),
-    ])
-    return train_tf, eval_tf
+    # Same transform the serving path uses (tools/isic_common.eval_transform),
+    # so validation scores and checkpoint selection cannot drift from scoring.
+    return train_tf, eval_transform(size, center_crop)
 
 
 class ModelEMA:
@@ -164,16 +193,21 @@ class ModelEMA:
 
 
 @torch.no_grad()
-def evaluate(model, loader, device) -> tuple[float, float, float]:
-    """Return (accuracy, melanoma recall, loss)."""
+def evaluate(model, loader, device,
+             channels_last: bool = False
+             ) -> tuple[float, float, float, float]:
+    """Return (accuracy, melanoma recall, SCC recall, loss)."""
     model.eval()
     hits = total = 0
     mel_idx = CLASS_TO_IDX["Melanoma"]
     mel_hits = mel_total = 0
+    scc_idx = CLASS_TO_IDX["Squamous cell carcinoma"]
+    scc_hits = scc_total = 0
     loss_sum = 0.0
     criterion = nn.CrossEntropyLoss()
     for images, labels in loader:
-        images, labels = images.to(device), labels.to(device)
+        images = move_images(images, device, channels_last)
+        labels = labels.to(device)
         with torch.autocast("cuda", dtype=torch.bfloat16,
                             enabled=device.type == "cuda"):
             logits = model(images)
@@ -183,9 +217,13 @@ def evaluate(model, loader, device) -> tuple[float, float, float]:
         mel_mask = labels == mel_idx
         mel_total += int(mel_mask.sum())
         mel_hits += int((pred[mel_mask] == mel_idx).sum())
+        scc_mask = labels == scc_idx
+        scc_total += int(scc_mask.sum())
+        scc_hits += int((pred[scc_mask] == scc_idx).sum())
         total += labels.size(0)
     return (hits / max(total, 1),
             mel_hits / max(mel_total, 1),
+            scc_hits / max(scc_total, 1),
             loss_sum / max(total, 1))
 
 
@@ -230,7 +268,12 @@ def main() -> int:
                         help="Checkpoint score: 0.5*acc + 0.5*melanoma recall.")
     parser.add_argument("--ema-decay", type=float, default=0.999,
                         help="Weight-EMA decay (0 disables the EMA copy).")
+    parser.add_argument("--crop-eval", action="store_true",
+                        help="Validate/select on an undistorted center crop "
+                             "instead of squashing to a square.")
     parser.add_argument("--out", default="")
+    parser.add_argument("--split-json", default="",
+                        help="Optional JSON with train/calibration/val/heldout arrays.")
     args = parser.parse_args()
 
     random.seed(args.seed)
@@ -238,16 +281,31 @@ def main() -> int:
     if not torch.cuda.is_available():
         print("CUDA not available; refusing to train on CPU.")
         return 1
+    # Every batch has the same shape, so cuDNN can autotune once instead of
+    # re-picking kernels per layer shape.
+    torch.backends.cudnn.benchmark = True
 
     out_dir = Path(args.out or (BASE_DIR / "models" / ARCH_DIRS[args.arch]))
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    train_cases, cal_cases, val_cases, heldout = split_for_training()
+    if args.split_json:
+        split_path = Path(args.split_json)
+        if not split_path.is_absolute():
+            split_path = BASE_DIR / split_path
+        split_payload = json.loads(split_path.read_text())
+        train_cases = [tuple(case) for case in split_payload["train"]]
+        cal_cases = [
+            tuple(case) for case in split_payload.get("calibration", [])
+        ]
+        val_cases = [tuple(case) for case in split_payload["val"]]
+        heldout = [tuple(case) for case in split_payload.get("heldout", [])]
+    else:
+        train_cases, cal_cases, val_cases, heldout = split_for_training()
     print(f"arch={args.arch} train={len(train_cases)} "
           f"cal={len(cal_cases)} val={len(val_cases)} "
           f"heldout={len(heldout)}")
 
-    train_tf, eval_tf = transforms_for(args.size)
+    train_tf, eval_tf = transforms_for(args.size, args.crop_eval)
     batch_size = args.batch_size or ARCHS[args.arch][1]
     loader_kwargs = dict(num_workers=args.workers, pin_memory=True,
                          persistent_workers=args.workers > 0)
@@ -258,6 +316,7 @@ def main() -> int:
                             batch_size=64, shuffle=False, **loader_kwargs)
 
     device = torch.device("cuda")
+    channels_last = uses_channels_last(args.arch)
     model = build_model(args.arch).to(device)
     ema = ModelEMA(model, args.ema_decay) if args.ema_decay > 0 else None
     criterion = nn.CrossEntropyLoss(
@@ -274,6 +333,7 @@ def main() -> int:
     best_score = -1.0
     best_acc = 0.0
     best_mel = 0.0
+    best_scc = 0.0
     history = []
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -281,8 +341,8 @@ def main() -> int:
         running = 0.0
         seen = 0
         for step, (images, labels) in enumerate(train_loader, 1):
-            images, labels = images.to(device, non_blocking=True), labels.to(
-                device, non_blocking=True)
+            images = move_images(images, device, channels_last)
+            labels = labels.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 logits = model(images)
@@ -299,7 +359,12 @@ def main() -> int:
                 print(f"  epoch {epoch} step {step}/{steps_per_epoch} "
                       f"loss={running / seen:.4f}", flush=True)
         eval_model = ema.module if ema is not None else model
-        val_acc, val_mel, val_loss = evaluate(eval_model, val_loader, device)
+        val_acc, val_mel, val_scc, val_loss = evaluate(
+            eval_model,
+            val_loader,
+            device,
+            channels_last,
+        )
         elapsed = time.time() - started
         score = (0.5 * val_acc + 0.5 * val_mel
                  if args.select == "sensitivity" else val_acc)
@@ -307,14 +372,21 @@ def main() -> int:
                         "val_loss": round(val_loss, 4),
                         "val_accuracy": round(val_acc, 4),
                         "val_melanoma_recall": round(val_mel, 4),
+                        "val_scc_recall": round(val_scc, 4),
                         "select_score": round(score, 4),
                         "seconds": round(elapsed, 1)})
         print(f"epoch {epoch}: train_loss={running / seen:.4f} "
               f"val_loss={val_loss:.4f} val_acc={val_acc:.4f} "
-              f"val_mel={val_mel:.4f} score={score:.4f} "
+              f"val_mel={val_mel:.4f} val_scc={val_scc:.4f} "
+              f"score={score:.4f} "
               f"({elapsed / 60:.1f} min)", flush=True)
         if score > best_score:
-            best_score, best_acc, best_mel = score, val_acc, val_mel
+            best_score, best_acc, best_mel, best_scc = (
+                score,
+                val_acc,
+                val_mel,
+                val_scc,
+            )
             torch.save({"model": eval_model.state_dict(), "arch": args.arch,
                         "classes": CLASSES, "size": args.size,
                         "ema": ema is not None, "ema_decay": args.ema_decay},
@@ -324,6 +396,7 @@ def main() -> int:
         "classes": CLASSES,
         "size": args.size,
         "epochs": args.epochs,
+        "lr": args.lr,
         "seed": args.seed,
         "train_n": len(train_cases),
         "calibration_n": len(cal_cases),
@@ -331,11 +404,13 @@ def main() -> int:
         "heldout_n": len(heldout),
         "melanoma_weight": args.melanoma_weight,
         "scc_weight": args.scc_weight,
+        "crop_eval": args.crop_eval,
         "batch_size": batch_size,
         "select": args.select,
         "ema_decay": args.ema_decay,
         "best_val_accuracy": round(best_acc, 4),
         "best_val_melanoma_recall": round(best_mel, 4),
+        "best_val_scc_recall": round(best_scc, 4),
         "best_select_score": round(best_score, 4),
         "history": history,
     }
