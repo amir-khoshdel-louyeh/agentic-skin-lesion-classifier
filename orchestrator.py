@@ -39,6 +39,7 @@ from control.observability import append_event, event, new_run_id
 from control.router import run_abcde
 from control.schemas import VerdictEnvelope
 from control.tooljson import parse_tool_json
+from skin_agent import last_backend
 
 
 def file_sha256(path) -> str:
@@ -468,8 +469,7 @@ def run_round(
     provenance = {
         "image_sha256": file_sha256(active_record.get("image_path")),
         "original_image_sha256": file_sha256(record.get("image_path")),
-        "backend": (f"openclaw agent={agent_id} "
-                    "(model id not exposed by the CLI)"),
+        "backend": f"openclaw agent={agent_id}",
         "started_at": started_at,
         "run_id": run_id,
     }
@@ -606,10 +606,12 @@ def run_round(
         briefs, brief_source = run_specialist_briefs(
             diseases, brain_history, quality_text, agent_id=agent_id)
     specialist_verdicts = []
+    specialist_sessions = 0
     for disease in diseases:
         record_with_role = dict(active_record)
         record_with_role["role_extra"] = advocate_brief(
             disease, diseases, briefs[disease])
+        specialist_sessions += 1
         confined = [
             confine_specialist(v, disease, diseases)
             for v in run_session(
@@ -656,6 +658,9 @@ def run_round(
         {"disease": v.predicted_class, "reasoning": v.reasoning}
         for v in specialist_verdicts if v.is_countable()
     ]
+    # The backend name is known only after the sessions have run, so fill
+    # it in from the model/provider the agent calls actually reported.
+    provenance["backend"] = last_backend(agent_id)
     # Report the thresholds the decision ACTUALLY used (the careful route
     # tightens borderline_threshold; printing the un-bumped dict would
     # misstate the rule behind the verdict).
@@ -688,7 +693,7 @@ def run_round(
         "receipts": [receipt_ledger_row(v) for v in verdicts
                      if v.receipt_id],
         "llm_sessions": (llm_sessions + 1 + brain_sessions + 1
-                         + len(specialist_verdicts)),
+                         + specialist_sessions),
         "timings": timings,
         "guard": {"passed": guard["passed"], "flags": guard["flags"]},
         "abcde": {"risk_band": abcde["risk_band"],

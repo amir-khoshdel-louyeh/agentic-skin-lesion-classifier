@@ -40,6 +40,42 @@ def load_prompt_records(prompt_file: Path) -> List[Dict[str, Any]]:
             raise ValueError(f"Invalid YAML format: {exc}")
 
 
+# Backend identity of the most recent successful agent call. OpenClaw
+# returns it in the JSON meta, but every role only keeps the text payload;
+# the round report used to claim the model id was not exposed at all.
+_LAST_LLM: Dict[str, str] = {}
+
+
+def _remember_backend(payload: Dict[str, Any]) -> None:
+    """Record provider/model from an OpenClaw reply (best effort)."""
+    try:
+        meta = payload.get("meta") or {}
+        agent_meta = meta.get("agentMeta") or {}
+    except AttributeError:
+        return
+    provider = agent_meta.get("provider")
+    model = agent_meta.get("model")
+    if isinstance(model, str) and model:
+        _LAST_LLM["provider"] = str(provider or "")
+        _LAST_LLM["model"] = model
+
+
+def last_backend(agent_id: str = "main") -> str:
+    """Human-readable backend identity for the round provenance.
+
+    Prefers the provider/model the last agent reply actually used; falls
+    back to the per-run override in SKIN_AGENT_MODEL, then to "unknown"
+    (e.g. when every session failed before a reply arrived).
+    """
+    model = _LAST_LLM.get("model") or os.environ.get("SKIN_AGENT_MODEL") or ""
+    provider = _LAST_LLM.get("provider") or ""
+    if not model:
+        return f"openclaw agent={agent_id} model=unknown"
+    if provider and not model.startswith(f"{provider}/"):
+        model = f"{provider}/{model}"
+    return f"openclaw agent={agent_id} model={model}"
+
+
 def find_openclaw_executable() -> str:
     command = shutil.which("openclaw") or shutil.which("openclaw.cmd")
     if not command:
@@ -175,7 +211,10 @@ def run_openclaw_cli(
             )
 
         try:
-            return json.loads(result.stdout)
+            payload = json.loads(result.stdout)
+            if isinstance(payload, dict):
+                _remember_backend(payload)
+            return payload
 
         except json.JSONDecodeError as exc:
             raise RuntimeError(
