@@ -145,6 +145,19 @@ The trainer writes `models/derm-cnn-8class/best.pt` and `meta.json`; the fit add
 - The 2026-11-22 retrain rebuilt every remaining tier on all eight classes. Held-out (240 cases): ResNet-50 **0.6917** (ECE 0.0856, MEL 0.90, SCC 0.467), ViT-B/16 **0.7125** (0.0692, 0.90, 0.700), EfficientNet-B4 **0.6542** (0.0956, 0.9667, 0.633), B0 mid tier **0.7750** (0.0626, 0.90, 0.633) and MobileNetV3 fast tier **0.7000** (0.0864, 0.9667, 0.600) all pass. The 2026-11-22 fusion upgrade then replaced the from-scratch cross-attention head with a frozen ConvNeXt-Tiny feature extractor plus a clinical-metadata MLP head: fusion **0.8375** (ECE 0.0582, MEL 0.9667, SCC 0.800), the high-tier ensemble **0.8167** (0.0523, 0.9667, 0.800) and image-only `skin-lesion-high` **0.7667** (0.0647, 0.9667, 0.800) now pass the gate too. On the official 6,191-image test partition — which ships no clinical metadata, so fusion used its neutral vector — fusion scores **0.7183** accuracy (balanced 0.5766, MEL 0.8734, SCC 0.41, ECE 0.0656) and the ensemble **0.6734** (0.5577, 0.9103, 0.44, 0.0876).
 - `.venv/bin/python -m pytest tests -q` runs the fast tier and reports **47 passed** (integration and live tests deselected). `RUN_LIVE_TESTS=1 .venv/bin/python -m pytest -m live -q` runs the opt-in live contract test. The checkpoint-backed receipt test uses the local triage checkpoint; no fast test starts a model.
 
+## Model power
+
+`tools/ensemble_power.py` compares single checkpoints, flip test-time augmentation (TTA) and calibrated five-checkpoint ensembles on the official 6,191-image ISIC2019 test partition. That partition was never used for training, checkpoint selection or calibration, and the ensemble weights (plus any melanoma sensitivity bias) are fitted on the disjoint 261-case calibration split, so the numbers below are out-of-sample.
+
+| configuration | accuracy | balanced acc | MEL recall | SCC recall | ECE | MEL AUROC |
+|---|---|---|---|---|---|---|
+| served ConvNeXt-Tiny | 0.7261 | 0.6357 | 0.8508 | 0.4485 | 0.0639 | 0.9309 |
+| best retrained single (`s7_320`) | 0.7498 | 0.6331 | 0.7898 | 0.4303 | 0.0655 | 0.9312 |
+| five-checkpoint uniform mean | **0.7519** | 0.6464 | 0.8365 | 0.4727 | **0.0517** | 0.9388 |
+| five-checkpoint uniform mean + flips | 0.7496 | **0.6472** | 0.8395 | **0.4788** | 0.0528 | **0.9396** |
+
+The uniform mean is the strongest aggregate result: +2.6 pp accuracy, +1.1 pp balanced accuracy, +2.2 pp SCC recall, lower ECE and higher melanoma AUROC than the served model, at the cost of 1.4 pp melanoma recall. Flip TTA adds at most +0.7 pp accuracy to one checkpoint and is neutral for the ensemble. A temperature fitted on 261 calibration cases did not transfer to the official partition, so raw probabilities are the recommended reading. The fitted melanoma bias is 0.00 because the ensemble already reaches 0.9574 melanoma recall on the calibration split. Reproduce with `.venv/bin/python tools/ensemble_power.py`; the probability cache under `report/power_cache/` makes re-weighting cheap.
+
 ## Tests
 
 The 18 former standalone check scripts now run as ordinary pytest tests. They no longer execute assertions at import time or raise `SystemExit`. The default command runs the deterministic fast tier:
