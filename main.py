@@ -103,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Per-run OpenClaw model override (e.g. ollama/qwen3:8b).",
     )
+    parser.add_argument(
+        "--gui",
+        action="store_true",
+        help="Launch the desktop GUI instead of the CLI.",
+    )
     return parser
 
 
@@ -114,9 +119,7 @@ def resolve(path_str: str) -> Path:
     return path
 
 
-def main() -> None:
-    parser = build_parser()
-    args = parser.parse_args()
+def run_cli(args) -> None:
     if args.agent_model:
         os.environ["SKIN_AGENT_MODEL"] = args.agent_model
     if args.doctor_check:
@@ -221,7 +224,149 @@ def main() -> None:
 
     # No mode selected: show usage instead of silently running the old
     # prompt-only path (which no longer exists).
-    parser.print_help()
+    build_parser().print_help()
+
+
+def _run_gui() -> None:
+    from gui import main as gui_main
+
+    gui_main()
+
+
+def _interactive_cli() -> None:
+    import subprocess
+
+    agent_id = "main"
+    agent_model = os.environ.get("SKIN_AGENT_MODEL")
+    prompt_path = resolve("prompt.yaml")
+    tool_helper_path = resolve("tools/manifest.yaml")
+
+    def _run_one(index: int, careful: bool = False) -> None:
+        from orchestrator import run_round
+
+        out = run_round(
+            index,
+            prompt_file=str(prompt_path),
+            tool_helper_file=str(tool_helper_path),
+            agent_id=agent_id,
+            strict_models=False,
+            careful=careful,
+        )
+        print(f"Round report: {out}")
+
+    while True:
+        print()
+        print("CLI mode")
+        print("  1. Run one case")
+        print("  2. Run all cases")
+        print("  3. Grounded chat (physician Q&A)")
+        print("  4. Redo a round")
+        print("  5. Careful run")
+        print("  6. Doctor check")
+        print("  7. Test System (ISIC2019 end-to-end)")
+        print("  8. Launch GUI")
+        print("  0. Exit")
+        choice = input("Choose [0-8]: ").strip()
+        try:
+            if choice == "0":
+                return
+            if choice == "1":
+                index = int(input("Record index: ").strip())
+                _run_one(index, careful=False)
+            elif choice == "2":
+                from control.decide import append_audit
+                from skin_agent import load_prompt_records
+
+                from skin_agent import load_prompt_records
+                from orchestrator import run_round
+
+                records = load_prompt_records(prompt_path)
+                for index in range(len(records)):
+                    try:
+                        out = run_round(
+                            index,
+                            prompt_file=str(prompt_path),
+                            tool_helper_file=str(tool_helper_path),
+                            agent_id=agent_id,
+                            strict_models=False,
+                        )
+                        print(f"Round {index} report: {out}")
+                    except Exception as exc:
+                        append_audit({
+                            "event": "round_failed",
+                            "record_index": index,
+                            "error": str(exc)[:500],
+                        })
+                        print(f"Round {index} FAILED ({exc}); continuing.")
+            elif choice == "3":
+                record = int(input("Record index: ").strip())
+                question = input("Question: ").strip()
+                from control.doctor_qa import answer as doctor_answer
+
+                payload = doctor_answer(
+                    question, record_index=record, agent_id=agent_id)
+                print(payload["answer"])
+                if payload.get("cites"):
+                    print("\nSources: " + "; ".join(payload["cites"]))
+            elif choice == "4":
+                record = int(input("Record index: ").strip())
+                from control.controller import load_case, redo
+
+                state = load_case(record)
+                fresh, changed = redo(state, agent_id=agent_id)
+                print(f"Round report: {fresh.report_name} ({fresh.decision})"
+                      + (" — DECISION CHANGED" if changed else " — unchanged"))
+            elif choice == "5":
+                record = int(input("Record index: ").strip())
+                from control.controller import careful, load_case
+
+                state = load_case(record)
+                fresh = careful(state, agent_id=agent_id)
+                print(f"Careful round report: {fresh.report_name} "
+                      f"({fresh.decision})")
+            elif choice == "6":
+                from control.prompts import doctor_check
+
+                report = doctor_check()
+                for role, info in report.items():
+                    status = "OK" if info["ok"] else "FAILED"
+                    print(f"[{role}] {status}")
+                    for name, value in info["effective"].items():
+                        print(f"  {name}: {value}")
+                    for err in info["errors"]:
+                        print(f"  ! {err}")
+            elif choice == "7":
+                subprocess.run(
+                    [sys.executable,
+                     str(ROOT_DIR / "tools" / "run_isic2019_e2e.py")],
+                    cwd=str(ROOT_DIR),
+                )
+            elif choice == "8":
+                _run_gui()
+            else:
+                print("Invalid choice.")
+        except (ValueError, FileNotFoundError, Exception) as exc:
+            print(f"Error: {exc}")
+
+
+def main() -> None:
+    if len(sys.argv) == 1 and sys.stdin.isatty():
+        print("Choose interface: [c] CLI  [g] GUI")
+        while True:
+            choice = input("Mode [c/g]: ").strip().lower()
+            if choice in {"c", "cli"}:
+                _interactive_cli()
+                return
+            if choice in {"g", "gui"}:
+                _run_gui()
+                return
+            print("Please enter c or g.")
+    parser = build_parser()
+    args = parser.parse_args()
+    if getattr(args, "gui", False):
+        _run_gui()
+        return
+    run_cli(args)
 
 
 if __name__ == "__main__":

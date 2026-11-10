@@ -19,6 +19,7 @@ Usage: .venv/bin/python gui.py
 import json
 import queue
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -256,7 +257,9 @@ class App(tk.Tk):
         ttk.Label(header, text=f"  {len(self.records)} cases",
                   style="Muted.TLabel").pack(side=tk.LEFT, pady=6)
         ttk.Label(header, text="Research use only",
-                  style="Muted.TLabel").pack(side=tk.RIGHT)
+                   style="Muted.TLabel").pack(side=tk.RIGHT)
+        ttk.Button(header, text="Test System",
+                   command=self._on_test_system).pack(side=tk.RIGHT, padx=(8, 8))
 
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True, padx=12)
@@ -552,6 +555,14 @@ class App(tk.Tk):
         prefix = "Assistant: " if payload["ok"] else "Error: "
         self._chat_line(prefix + payload["text"],
                         "assist" if payload["ok"] else "error")
+
+    def _on_test_system(self) -> None:
+        runner = ROOT_DIR / "tools" / "run_isic2019_e2e_gui.py"
+        try:
+            subprocess.Popen(
+                [sys.executable, str(runner)], cwd=str(ROOT_DIR))
+        except OSError as exc:
+            messagebox.showerror("Test System", str(exc))
 
     def _on_stop(self) -> None:
         """Shut the system down."""
