@@ -26,6 +26,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from tools.runtime import ensure_runtime  # noqa: E402
+
+ensure_runtime(("cv2", "numpy"))
+
 from control.eval import DX_TO_CLASS  # noqa: E402
 
 TEST_DIR = ROOT_DIR / "dataset" / "ISIC2019_challenge_test"
@@ -86,6 +90,13 @@ def parse_args() -> argparse.Namespace:
         "--strict-models",
         action="store_true",
         help="Fail cases if a manifest-listed model artifact is missing.",
+    )
+    parser.add_argument(
+        "--min-blur",
+        type=float,
+        default=None,
+        help="Only include images whose Laplacian blur variance is at least "
+             "this value (e.g. 60 for the quality gate).",
     )
     parser.add_argument(
         "--plan",
@@ -577,9 +588,31 @@ def stage_report(case: dict, record_index: int):
     return report
 
 
+def blur_variance(image_path) -> float:
+    try:
+        from tools.runtime import ensure_runtime
+
+        ensure_runtime(("cv2", "numpy"))
+        import cv2
+    except Exception:
+        return 0.0
+    image = cv2.imread(str(image_path))
+    if image is None:
+        return 0.0
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
 def main() -> int:
     args = parse_args()
     cases, fingerprint = discover_cases()
+    if args.min_blur is not None:
+        cases = [
+            case for case in cases
+            if blur_variance(ROOT_DIR / case["image_path"]) >= args.min_blur
+        ]
+        if not cases:
+            raise SystemExit("No images satisfy the requested blur threshold.")
     state_path = args.state.expanduser()
     if not state_path.is_absolute():
         state_path = ROOT_DIR / state_path
@@ -591,6 +624,7 @@ def main() -> int:
         "agent_id": args.agent_id,
         "agent_model": args.agent_model,
         "strict_models": args.strict_models,
+        "min_blur": args.min_blur,
     }
     if header is not None:
         for key, value in config.items():

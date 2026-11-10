@@ -24,6 +24,7 @@ RUNNER = TOOLS_DIR / "run_isic2019_e2e.py"
 from control.eval import DX_TO_CLASS  # noqa: E402
 from run_isic2019_e2e import (  # noqa: E402
     DEFAULT_STATE,
+    blur_variance,
     discover_cases,
     read_journal,
     write_confusion_outputs,
@@ -49,6 +50,7 @@ class DatasetRunnerGUI(tk.Tk):
         self.agent_id = tk.StringVar(value="main")
         self.agent_model = tk.StringVar()
         self.strict_models = tk.BooleanVar(value=False)
+        self.high_quality = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Loading dataset metadata…")
         self.quota_vars: dict[str, tk.StringVar] = {}
         self.quota_widgets: list[ttk.Widget] = []
@@ -142,6 +144,10 @@ class DatasetRunnerGUI(tk.Tk):
         ttk.Checkbutton(
             run_options, text="Strict models", variable=self.strict_models
         ).pack(side=tk.LEFT, padx=8)
+        ttk.Checkbutton(
+            run_options, text="High quality only (blur≥60)",
+            variable=self.high_quality, command=self._load_dataset
+        ).pack(side=tk.LEFT, padx=8)
 
         actions = ttk.Frame(controls)
         actions.grid(row=4, column=0, columnspan=4, sticky=tk.EW, padx=6, pady=5)
@@ -211,6 +217,12 @@ class DatasetRunnerGUI(tk.Tk):
     def _load_dataset(self) -> None:
         try:
             cases, _ = discover_cases()
+            if self.high_quality.get():
+                cases = [
+                    case for case in cases
+                    if blur_variance(
+                        ROOT_DIR / case["image_path"]) >= 60.0
+                ]
         except Exception as exc:
             self.status.set(f"Dataset load failed: {exc}")
             self.start_button.configure(state=tk.DISABLED)
@@ -268,6 +280,7 @@ class DatasetRunnerGUI(tk.Tk):
             self.agent_id.set(header.get("agent_id", "main"))
             self.agent_model.set(header.get("agent_model") or "")
             self.strict_models.set(bool(header.get("strict_models")))
+            self.high_quality.set(header.get("min_blur") is not None)
             if header["selection_mode"] == "exact":
                 for code, value in header["quotas"].items():
                     self.quota_vars[code].set(str(value))
@@ -339,6 +352,8 @@ class DatasetRunnerGUI(tk.Tk):
                     args.extend(["--agent-model", self.agent_model.get().strip()])
                 if self.strict_models.get():
                     args.append("--strict-models")
+                if self.high_quality.get():
+                    args.extend(["--min-blur", "60"])
 
             if self.limit.get().strip():
                 limit = int(self.limit.get())
@@ -379,6 +394,8 @@ class DatasetRunnerGUI(tk.Tk):
             args.extend(["--agent-model", header["agent_model"]])
         if header.get("strict_models"):
             args.append("--strict-models")
+        if header.get("min_blur") is not None:
+            args.extend(["--min-blur", str(header["min_blur"])])
 
     def _read_process(self) -> None:
         assert self.process is not None
