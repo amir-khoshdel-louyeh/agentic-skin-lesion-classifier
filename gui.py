@@ -37,6 +37,7 @@ import yaml
 from PIL import Image
 
 from control.chat import latest_report
+from control.eval import DX_TO_CLASS
 from control.prompts import (DEFAULTS, ROLES, THRESHOLD_MAX, THRESHOLD_MIN,
                              doctor_check, parse_thresholds,
                              validate_thresholds)
@@ -98,12 +99,40 @@ _THRESHOLD_LINE = re.compile(
 def load_records() -> list[dict]:
     test_dir = ROOT_DIR / "dataset" / "ISIC2019_challenge_test" / "ISIC_2019_Test_Input"
     if test_dir.is_dir():
+        ground_truth = ROOT_DIR / "dataset" / "ISIC2019_challenge_test" / "ISIC_2019_Test_GroundTruth.csv"
+        labels: dict[str, str] = {}
+        if ground_truth.is_file():
+            import csv as _csv
+            from control.eval import DX_TO_CLASS as _DX
+            code_to_name = _DX
+            with ground_truth.open(encoding="utf-8", newline="") as handle:
+                for row in _csv.DictReader(handle):
+                    stem = (row.get("image") or "").strip()
+                    if not stem:
+                        continue
+                    def _is_one(value):
+                        try:
+                            return float(value or 0) == 1.0
+                        except ValueError:
+                            return False
+                    positives = [
+                        name for code, name in code_to_name.items()
+                        if _is_one(row.get(code))
+                    ]
+                    is_unk = _is_one(row.get("UNK"))
+                    if len(positives) == 1 and not is_unk:
+                        labels[stem] = positives[0]
+                    elif not positives and is_unk:
+                        labels[stem] = "UNK"
         records = []
         for path in sorted(test_dir.iterdir()):
             if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES:
+                metadata = {}
+                if path.stem in labels:
+                    metadata["ground_truth"] = labels[path.stem]
                 records.append({
                     "image_path": str(path.relative_to(ROOT_DIR)),
-                    "metadata": {},
+                    "metadata": metadata,
                 })
         if records:
             return records
@@ -754,11 +783,9 @@ class App(tk.Tk):
     # ----- case card -----
     def _case_card(self) -> ttk.Frame:
         card = ttk.Frame(style="Card.TFrame", padding=8)
-        self.search_var = tk.StringVar()
-        self.search_var.trace_add("write", lambda *_: self._refresh_cases())
-        search = ttk.Entry(card, textvariable=self.search_var)
-        search.pack(fill=tk.X, pady=(4, 6))
-        search.insert(0, "Filter cases…")
+        self._case_filter = {}
+        ttk.Button(card, text="Filter cases…",
+                   command=self._on_filter_cases).pack(fill=tk.X, pady=(4, 6))
         cols = ("case", "info", "status")
         self.cases = ttk.Treeview(card, columns=cols, show="headings",
                                   height=14, selectmode="browse")
@@ -773,12 +800,21 @@ class App(tk.Tk):
         self.preview = ttk.Label(card, text="Select a case",
                                  style="Card.TLabel", anchor=tk.CENTER)
         self.preview.pack(pady=6)
-        self.meta = ttk.Label(card, text="", wraplength=380,
-                               justify=tk.LEFT, style="CardMuted.TLabel")
-        self.meta.pack(anchor=tk.W)
+        meta_frame = ttk.Frame(card)
+        meta_frame.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
+        self.meta_text = tk.Text(meta_frame, height=8, wrap=tk.WORD,
+                                 bg=CARD, relief=tk.FLAT)
+        meta_scroll = ttk.Scrollbar(meta_frame, command=self.meta_text.yview)
+        self.meta_text.configure(yscrollcommand=meta_scroll.set)
+        meta_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.meta_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.meta_text.configure(state=tk.DISABLED)
         ttk.Button(card, text="Import image…",
                    command=self._on_import_image).pack(
             fill=tk.X, pady=(8, 0))
+        ttk.Button(card, text="Import folder…",
+                   command=self._on_import_folder).pack(
+            fill=tk.X, pady=(4, 0))
         return card
 
     def _on_import_image(self) -> None:
@@ -821,6 +857,13 @@ class App(tk.Tk):
         ttk.Entry(grid, textvariable=site_var, width=30).grid(
             row=1, column=1, columnspan=5, sticky=tk.W, padx=(4, 10),
             pady=(6, 0))
+        ttk.Label(grid, text="Ground truth").grid(row=2, column=0, sticky=tk.W,
+                                                 pady=(6, 0))
+        ground_truth_var = tk.StringVar(value="")
+        ttk.Combobox(grid, textvariable=ground_truth_var, width=28,
+                     values=["", *list(DX_TO_CLASS.values()), "UNK"]).grid(
+            row=2, column=1, columnspan=5, sticky=tk.W, padx=(4, 10),
+            pady=(6, 0))
 
         def add() -> None:
             raw_image = image_var.get().strip()
@@ -862,6 +905,9 @@ class App(tk.Tk):
             site = site_var.get().strip()
             if site:
                 metadata["site"] = site
+            ground_truth = ground_truth_var.get().strip()
+            if ground_truth:
+                metadata["ground_truth"] = ground_truth
             try:
                 from PIL import Image as PILImage
                 PILImage.open(image).verify()
@@ -888,6 +934,106 @@ class App(tk.Tk):
         ttk.Button(buttons, text="Add", command=add).pack(side=tk.LEFT)
         ttk.Button(buttons, text="Cancel",
                    command=dialog.destroy).pack(side=tk.LEFT, padx=8)
+
+    def _on_import_folder(self) -> None:
+        folder = filedialog.askdirectory(title="Select image folder")
+        if not folder:
+            return
+        folder = Path(folder).expanduser().resolve()
+        records, message = self._load_folder_records(folder)
+        if not records:
+            messagebox.showerror("Import folder", message or "No images found.")
+            return
+        self.custom_records.extend(records)
+        self._persist_cases()
+        self._refresh_cases()
+        index = len(self.project_records) + len(self.custom_records) - 1
+        try:
+            self.cases.selection_set(str(index))
+            self.cases.see(str(index))
+        except tk.TclError:
+            pass
+        self.status.configure(
+            text=f"Imported {len(records)} case(s) from {folder.name}")
+
+    @staticmethod
+    def _load_folder_records(folder: Path) -> tuple[list[dict], str]:
+        image_paths = sorted(
+            p for p in folder.rglob("*")
+            if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES
+        )
+        if not image_paths:
+            return [], "No supported images found in the selected folder."
+
+        metadata_by_name: dict[str, dict] = {}
+        # JSON metadata: list of records or {"cases": [...]}.
+        for json_name in ("metadata.json", "cases.json", "records.json"):
+            json_path = folder / json_name
+            if json_path.is_file():
+                try:
+                    payload = json.loads(json_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(payload, dict):
+                    payload = payload.get("cases", payload.get("records", []))
+                if isinstance(payload, list):
+                    for item in payload:
+                        if not isinstance(item, dict):
+                            continue
+                        name = item.get("image") or item.get("filename") or item.get("image_path")
+                        if not isinstance(name, str):
+                            continue
+                        meta = item.get("metadata")
+                        if not isinstance(meta, dict):
+                            meta = {
+                                k: v for k, v in item.items()
+                                if k not in {"image", "filename", "image_path", "metadata"}
+                            }
+                        metadata_by_name[Path(name).name] = dict(meta or {})
+                break
+        # CSV metadata: image/filename column plus metadata columns.
+        if not metadata_by_name:
+            for csv_name in ("metadata.csv", "cases.csv", "records.csv"):
+                csv_path = folder / csv_name
+                if csv_path.is_file():
+                    try:
+                        import csv as _csv
+                        with csv_path.open(encoding="utf-8", newline="") as handle:
+                            reader = _csv.DictReader(handle)
+                            for row in reader:
+                                name = (row.get("image") or row.get("filename")
+                                        or row.get("image_path"))
+                                if not name:
+                                    continue
+                                meta = {
+                                    k: v for k, v in row.items()
+                                    if k not in {"image", "filename", "image_path"}
+                                    and v not in (None, "")
+                                }
+                                age = meta.get("age")
+                                if isinstance(age, str):
+                                    try:
+                                        meta["age"] = int(age)
+                                    except ValueError:
+                                        pass
+                                metadata_by_name[Path(name).name] = meta
+                    except (OSError, ValueError):
+                        pass
+                    break
+
+        records = []
+        for image_path in image_paths:
+            meta = dict(metadata_by_name.get(image_path.name, {}))
+            records.append({
+                "image_path": str(image_path),
+                "metadata": meta,
+            })
+        if metadata_by_name:
+            message = f"Loaded {len(records)} image(s) with metadata."
+        else:
+            message = (f"Loaded {len(records)} image(s) without metadata "
+                       f"(no metadata file found).")
+        return records, message
 
     def _pick_into(self, variable: tk.StringVar, parent: tk.Toplevel) -> None:
         path = filedialog.askopenfilename(
@@ -994,11 +1140,110 @@ class App(tk.Tk):
         return None
 
     def _filtered(self) -> list[dict]:
-        query = self.search_var.get().strip().lower()
-        if not query or query == "filter cases…":
-            return self.records
-        return [r for r in self.records
-                if query in Path(r["image_path"]).stem.lower()]
+        criteria = getattr(self, "_case_filter", {}) or {}
+        text = str(criteria.get("text") or "").strip().lower()
+        ground_truth = criteria.get("ground_truth")
+        sex = criteria.get("sex")
+        age_min = criteria.get("age_min")
+        age_max = criteria.get("age_max")
+
+        def matches(rec: dict) -> bool:
+            stem = Path(rec["image_path"]).stem.lower()
+            meta = rec.get("metadata") or {}
+            if text and text not in stem and text not in str(
+                    meta.get("patient_id", "")).lower():
+                return False
+            if ground_truth and meta.get("ground_truth") != ground_truth:
+                return False
+            if sex and meta.get("sex") != sex:
+                return False
+            age = meta.get("age")
+            if age_min is not None or age_max is not None:
+                try:
+                    age_value = int(age)
+                except (TypeError, ValueError):
+                    return False
+                if age_min is not None and age_value < age_min:
+                    return False
+                if age_max is not None and age_value > age_max:
+                    return False
+            return True
+
+        return [r for r in self.records if matches(r)]
+
+    def _on_filter_cases(self) -> None:
+        dialog = tk.Toplevel(self)
+        dialog.title("Filter cases")
+        dialog.transient(self)
+        dialog.grab_set()
+
+        current = getattr(self, "_case_filter", {}) or {}
+        text_var = tk.StringVar(value=current.get("text") or "")
+        ground_truth_var = tk.StringVar(value=current.get("ground_truth") or "")
+        sex_var = tk.StringVar(value=current.get("sex") or "")
+        age_min_var = tk.StringVar(
+            value="" if current.get("age_min") is None else str(current.get("age_min")))
+        age_max_var = tk.StringVar(
+            value="" if current.get("age_max") is None else str(current.get("age_max")))
+
+        body = ttk.Frame(dialog, padding=10)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(body, text="Text").grid(row=0, column=0, sticky=tk.W, pady=4)
+        ttk.Entry(body, textvariable=text_var, width=30).grid(
+            row=0, column=1, sticky=tk.W, pady=4)
+
+        ttk.Label(body, text="Ground truth").grid(row=1, column=0, sticky=tk.W, pady=4)
+        ttk.Combobox(body, textvariable=ground_truth_var, width=28,
+                     values=["", *list(DX_TO_CLASS.values()), "UNK"]).grid(
+            row=1, column=1, sticky=tk.W, pady=4)
+
+        ttk.Label(body, text="Sex").grid(row=2, column=0, sticky=tk.W, pady=4)
+        ttk.Combobox(body, textvariable=sex_var, width=12,
+                     values=["", "female", "male", "other"]).grid(
+            row=2, column=1, sticky=tk.W, pady=4)
+
+        ttk.Label(body, text="Age min").grid(row=3, column=0, sticky=tk.W, pady=4)
+        ttk.Entry(body, textvariable=age_min_var, width=8).grid(
+            row=3, column=1, sticky=tk.W, pady=4)
+        ttk.Label(body, text="Age max").grid(row=4, column=0, sticky=tk.W, pady=4)
+        ttk.Entry(body, textvariable=age_max_var, width=8).grid(
+            row=4, column=1, sticky=tk.W, pady=4)
+
+        def apply_filter() -> None:
+            age_min = None
+            age_max = None
+            try:
+                if age_min_var.get().strip():
+                    age_min = int(age_min_var.get().strip())
+                if age_max_var.get().strip():
+                    age_max = int(age_max_var.get().strip())
+            except ValueError:
+                messagebox.showerror("Invalid filter", "Age bounds must be integers.",
+                                     parent=dialog)
+                return
+            self._case_filter = {
+                "text": text_var.get().strip(),
+                "ground_truth": ground_truth_var.get().strip() or None,
+                "sex": sex_var.get().strip() or None,
+                "age_min": age_min,
+                "age_max": age_max,
+            }
+            self._refresh_cases()
+            dialog.destroy()
+
+        def clear_filter() -> None:
+            self._case_filter = {}
+            self._refresh_cases()
+            dialog.destroy()
+
+        buttons = ttk.Frame(body)
+        buttons.grid(row=5, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
+        ttk.Button(buttons, text="Apply", command=apply_filter).pack(side=tk.LEFT)
+        ttk.Button(buttons, text="Clear", command=clear_filter).pack(
+            side=tk.LEFT, padx=8)
+        ttk.Button(buttons, text="Cancel",
+                   command=dialog.destroy).pack(side=tk.LEFT)
 
     def _refresh_cases(self) -> None:
         if not hasattr(self, "cases"):
@@ -1027,9 +1272,15 @@ class App(tk.Tk):
         if getattr(self, "main_case_var", None) is not None:
             self.main_case_var.set(
                 f"Case {rec['_index']}: {Path(rec['image_path']).stem}")
-        self.meta.configure(text=" · ".join(
-            f"{k}: {v}" for k, v in rec.get("metadata", {}).items())
-            or "(no metadata)")
+        record = {
+            "image_path": rec.get("image_path"),
+            "metadata": rec.get("metadata", {}) or {},
+        }
+        self.meta_text.configure(state=tk.NORMAL)
+        self.meta_text.delete("1.0", tk.END)
+        self.meta_text.insert(
+            tk.END, json.dumps(record, indent=2, ensure_ascii=False))
+        self.meta_text.configure(state=tk.DISABLED)
         self.status.configure(
             text=f"Case {rec['_index']}: {Path(rec['image_path']).stem}")
         try:
