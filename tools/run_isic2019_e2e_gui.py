@@ -37,6 +37,14 @@ class DatasetRunnerGUI(tk.Tk):
         self.title("ISIC2019 End-to-End Test Runner")
         self.geometry("1120x820")
         self.minsize(900, 650)
+        try:
+            self.attributes("-zoomed", True)
+        except tk.TclError:
+            try:
+                self.state("zoomed")
+            except tk.TclError:
+                self.geometry(
+                    f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
 
         self.process: subprocess.Popen | None = None
         self.events: queue.Queue = queue.Queue()

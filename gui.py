@@ -1174,6 +1174,29 @@ class App(tk.Tk):
                 return rec
         return None
 
+    def _quality_pass(self, image_path: str) -> bool:
+        cache = getattr(self, "_quality_cache", None)
+        if cache is None:
+            cache = {}
+            self._quality_cache = cache
+        if image_path in cache:
+            return cache[image_path]
+        full_path = Path(image_path)
+        if not full_path.is_absolute():
+            full_path = ROOT_DIR / full_path
+        try:
+            from tools.runtime import ensure_runtime
+
+            ensure_runtime(("cv2", "numpy"))
+            from tools.quality_gate import assess
+
+            result = assess(str(full_path))
+            ok = bool(result.get("quality_pass", False))
+        except Exception:  # noqa: BLE001
+            ok = True
+        cache[image_path] = ok
+        return ok
+
     def _filtered(self) -> list[dict]:
         criteria = getattr(self, "_case_filter", {}) or {}
         text = str(criteria.get("text") or "").strip().lower()
@@ -1181,6 +1204,7 @@ class App(tk.Tk):
         sex = criteria.get("sex")
         age_min = criteria.get("age_min")
         age_max = criteria.get("age_max")
+        quality_pass = criteria.get("quality_pass")
 
         def matches(rec: dict) -> bool:
             stem = Path(rec["image_path"]).stem.lower()
@@ -1202,6 +1226,8 @@ class App(tk.Tk):
                     return False
                 if age_max is not None and age_value > age_max:
                     return False
+            if quality_pass and not self._quality_pass(rec.get("image_path", "")):
+                return False
             return True
 
         return [r for r in self.records if matches(r)]
@@ -1220,6 +1246,7 @@ class App(tk.Tk):
             value="" if current.get("age_min") is None else str(current.get("age_min")))
         age_max_var = tk.StringVar(
             value="" if current.get("age_max") is None else str(current.get("age_max")))
+        quality_var = tk.BooleanVar(value=bool(current.get("quality_pass")))
 
         body = ttk.Frame(dialog, padding=10)
         body.pack(fill=tk.BOTH, expand=True)
@@ -1244,6 +1271,9 @@ class App(tk.Tk):
         ttk.Label(body, text="Age max").grid(row=4, column=0, sticky=tk.W, pady=4)
         ttk.Entry(body, textvariable=age_max_var, width=8).grid(
             row=4, column=1, sticky=tk.W, pady=4)
+        ttk.Checkbutton(body, text="Quality gate pass only",
+                        variable=quality_var).grid(row=5, column=0, columnspan=2,
+                                                  sticky=tk.W, pady=4)
 
         def apply_filter() -> None:
             age_min = None
@@ -1263,6 +1293,7 @@ class App(tk.Tk):
                 "sex": sex_var.get().strip() or None,
                 "age_min": age_min,
                 "age_max": age_max,
+                "quality_pass": bool(quality_var.get()),
             }
             self._refresh_cases()
             dialog.destroy()
@@ -1273,7 +1304,7 @@ class App(tk.Tk):
             dialog.destroy()
 
         buttons = ttk.Frame(body)
-        buttons.grid(row=5, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
+        buttons.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
         ttk.Button(buttons, text="Apply", command=apply_filter).pack(side=tk.LEFT)
         ttk.Button(buttons, text="Clear", command=clear_filter).pack(
             side=tk.LEFT, padx=8)
