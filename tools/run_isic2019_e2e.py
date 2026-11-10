@@ -498,6 +498,8 @@ def confusion_summary(state_path: Path) -> dict:
                 "truth": truth,
                 "decision": entry.get("decision"),
                 "predicted_class": entry.get("predicted_class"),
+                "likely_class": entry.get("likely_class"),
+                "likely_confidence": entry.get("likely_confidence"),
                 "report": entry.get("report"),
                 "tool_votes": entry.get("tool_votes", []),
             })
@@ -595,7 +597,8 @@ def write_confusion_outputs(state_path: Path) -> tuple[Path, Path, Path, Path]:
     details_buffer = io.StringIO(newline="")
     details_writer = csv.writer(details_buffer)
     details_writer.writerow(
-        ["Case", "Ground truth", "Decision", "Predicted class", "Tool votes"]
+        ["Case", "Ground truth", "Decision", "Predicted class",
+         "Likely class", "Likely confidence", "Tool votes"]
     )
     for detail in summary.get("case_details", []):
         votes = "; ".join(
@@ -608,6 +611,8 @@ def write_confusion_outputs(state_path: Path) -> tuple[Path, Path, Path, Path]:
             detail.get("truth"),
             detail.get("decision"),
             detail.get("predicted_class"),
+            detail.get("likely_class"),
+            detail.get("likely_confidence"),
             votes,
         ])
     _atomic_write(details_csv, details_buffer.getvalue())
@@ -823,6 +828,18 @@ def main() -> int:
                     f"Could not read final class from {report_path}"
                 )
             tool_votes = parse_tool_votes(report_text)
+            likely_match = re.search(
+                r"^- Likely class \(advisory\): (.+?) \(confidence (.+?)\)$",
+                report_text,
+                flags=re.MULTILINE,
+            )
+            likely_class = likely_match.group(1).strip() if likely_match else None
+            try:
+                likely_confidence = (
+                    float(likely_match.group(2)) if likely_match else None
+                )
+            except (TypeError, ValueError):
+                likely_confidence = None
         except KeyboardInterrupt:
             print(
                 "\nInterrupted. Completed cases are saved; rerun this command "
@@ -856,6 +873,8 @@ def main() -> int:
             "record_index": record_index,
             "decision": decision,
             "predicted_class": predicted_class,
+            "likely_class": likely_class,
+            "likely_confidence": likely_confidence,
             "report": str(report_path),
             "tool_votes": tool_votes,
             "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
