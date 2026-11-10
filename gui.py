@@ -765,55 +765,130 @@ class App(tk.Tk):
                                  style="Card.TLabel", anchor=tk.CENTER)
         self.preview.pack(pady=6)
         self.meta = ttk.Label(card, text="", wraplength=380,
-                              justify=tk.LEFT, style="CardMuted.TLabel")
+                               justify=tk.LEFT, style="CardMuted.TLabel")
         self.meta.pack(anchor=tk.W)
-        self._build_custom_case_form(card)
+        ttk.Button(card, text="Import image…",
+                   command=self._on_import_image).pack(
+            fill=tk.X, pady=(8, 0))
         return card
 
-    def _build_custom_case_form(self, parent: ttk.Frame) -> None:
-        box = ttk.LabelFrame(parent, text="Add a case (image + metadata)",
-                             padding=6)
-        box.pack(fill=tk.X, pady=(8, 0))
-        row = ttk.Frame(box)
-        row.pack(fill=tk.X)
-        self.image_var = tk.StringVar()
-        ttk.Entry(row, textvariable=self.image_var).pack(
-            side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(row, text="Image…",
-                   command=self._on_pick_image).pack(side=tk.LEFT, padx=(6, 0))
-        grid = ttk.Frame(box)
-        grid.pack(fill=tk.X, pady=(4, 0))
-        self.patient_var = tk.StringVar(value="GUI")
-        self.age_var = tk.StringVar()
-        self.sex_var = tk.StringVar(value="female")
-        self.site_var = tk.StringVar()
-        for col, (label, var, width) in enumerate((
-                ("Patient", self.patient_var, 10),
-                ("Age", self.age_var, 5))):
-            ttk.Label(grid, text=label).grid(row=0, column=col * 2,
-                                             sticky=tk.W)
-            ttk.Entry(grid, textvariable=var,
-                      width=width).grid(row=0, column=col * 2 + 1,
-                                        sticky=tk.W, padx=(2, 8))
+    def _on_import_image(self) -> None:
+        dialog = tk.Toplevel(self)
+        dialog.title("Import image")
+        dialog.transient(self)
+        dialog.grab_set()
+
+        image_var = tk.StringVar()
+        patient_var = tk.StringVar(value="GUI")
+        age_var = tk.StringVar()
+        sex_var = tk.StringVar(value="female")
+        site_var = tk.StringVar()
+
+        body = ttk.Frame(dialog, padding=10)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        row = ttk.Frame(body)
+        row.pack(fill=tk.X, pady=(0, 8))
+        ttk.Label(row, text="Image").pack(side=tk.LEFT)
+        ttk.Entry(row, textvariable=image_var).pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 6))
+        ttk.Button(row, text="Browse…", command=lambda: self._pick_into(
+            image_var, dialog)).pack(side=tk.LEFT)
+
+        grid = ttk.Frame(body)
+        grid.pack(fill=tk.X, pady=(0, 8))
+        ttk.Label(grid, text="Patient").grid(row=0, column=0, sticky=tk.W)
+        ttk.Entry(grid, textvariable=patient_var, width=12).grid(
+            row=0, column=1, sticky=tk.W, padx=(4, 10))
+        ttk.Label(grid, text="Age").grid(row=0, column=2, sticky=tk.W)
+        ttk.Entry(grid, textvariable=age_var, width=6).grid(
+            row=0, column=3, sticky=tk.W, padx=(4, 10))
         ttk.Label(grid, text="Sex").grid(row=0, column=4, sticky=tk.W)
-        ttk.Combobox(grid, textvariable=self.sex_var, width=8,
+        ttk.Combobox(grid, textvariable=sex_var, width=10,
                      values=("female", "male", "other")).grid(
-            row=0, column=5, sticky=tk.W, padx=(2, 8))
+            row=0, column=5, sticky=tk.W, padx=(4, 10))
         ttk.Label(grid, text="Site").grid(row=1, column=0, sticky=tk.W,
-                                          pady=(4, 0))
-        ttk.Entry(grid, textvariable=self.site_var, width=22).grid(
-            row=1, column=1, columnspan=3, sticky=tk.W, padx=(2, 8),
-            pady=(4, 0))
-        buttons = ttk.Frame(box)
-        buttons.pack(fill=tk.X, pady=(6, 0))
-        ttk.Button(buttons, text="Add case",
-                   command=self._on_add_case).pack(side=tk.LEFT)
-        ttk.Button(buttons, text="Remove custom case",
-                   command=self._on_remove_case).pack(side=tk.LEFT, padx=8)
-        ttk.Label(box, text="Custom cases are stored in report/ "
-                            "(git-ignored).",
-                  style="CardMuted.TLabel").pack(anchor=tk.W,
-                                                 pady=(4, 0))
+                                          pady=(6, 0))
+        ttk.Entry(grid, textvariable=site_var, width=30).grid(
+            row=1, column=1, columnspan=5, sticky=tk.W, padx=(4, 10),
+            pady=(6, 0))
+
+        def add() -> None:
+            raw_image = image_var.get().strip()
+            if not raw_image:
+                messagebox.showerror("Missing image",
+                                     "Choose an image first.", parent=dialog)
+                return
+            image = Path(raw_image).expanduser()
+            if not image.is_absolute():
+                image = ROOT_DIR / image
+            image = image.resolve()
+            if not image.is_file() or image.suffix.lower() not in IMAGE_SUFFIXES:
+                messagebox.showerror(
+                    "Invalid image", f"Not a readable image file: {image}",
+                    parent=dialog)
+                return
+            metadata: dict = {}
+            patient = patient_var.get().strip()
+            if patient:
+                metadata["patient_id"] = patient
+            age_raw = age_var.get().strip()
+            if age_raw:
+                try:
+                    age = int(age_raw)
+                except ValueError:
+                    messagebox.showerror("Invalid age",
+                                         "Age must be an integer.",
+                                         parent=dialog)
+                    return
+                if not 0 <= age <= 120:
+                    messagebox.showerror("Invalid age",
+                                         "Age must be between 0 and 120.",
+                                         parent=dialog)
+                    return
+                metadata["age"] = age
+            sex = sex_var.get().strip()
+            if sex:
+                metadata["sex"] = sex
+            site = site_var.get().strip()
+            if site:
+                metadata["site"] = site
+            try:
+                from PIL import Image as PILImage
+                PILImage.open(image).verify()
+            except Exception as exc:  # noqa: BLE001
+                messagebox.showerror("Invalid image",
+                                     f"Cannot open image: {exc}",
+                                     parent=dialog)
+                return
+            self.custom_records.append(
+                {"image_path": str(image), "metadata": metadata})
+            self._persist_cases()
+            self._refresh_cases()
+            index = len(self.project_records) + len(self.custom_records) - 1
+            try:
+                self.cases.selection_set(str(index))
+                self.cases.see(str(index))
+            except tk.TclError:
+                pass
+            self.status.configure(text=f"Custom case added: {image.stem}")
+            dialog.destroy()
+
+        buttons = ttk.Frame(body)
+        buttons.pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(buttons, text="Add", command=add).pack(side=tk.LEFT)
+        ttk.Button(buttons, text="Cancel",
+                   command=dialog.destroy).pack(side=tk.LEFT, padx=8)
+
+    def _pick_into(self, variable: tk.StringVar, parent: tk.Toplevel) -> None:
+        path = filedialog.askopenfilename(
+            parent=parent,
+            title="Select a dermoscopy image",
+            filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp *.tif *.tiff "
+                                  "*.webp"),
+                       ("All files", "*.*")])
+        if path:
+            variable.set(path)
 
     def _on_pick_image(self) -> None:
         path = filedialog.askopenfilename(
