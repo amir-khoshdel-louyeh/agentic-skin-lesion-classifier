@@ -99,6 +99,17 @@ _THRESHOLD_LINE = re.compile(
 
 
 def load_records() -> list[dict]:
+    test_dir = ROOT_DIR / "dataset" / "ISIC2019_challenge_test" / "ISIC_2019_Test_Input"
+    if test_dir.is_dir():
+        records = []
+        for path in sorted(test_dir.iterdir()):
+            if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES:
+                records.append({
+                    "image_path": str(path.relative_to(ROOT_DIR)),
+                    "metadata": {},
+                })
+        if records:
+            return records
     records = yaml.safe_load(PROMPT_FILE.read_text(encoding="utf-8"))
     if not isinstance(records, list):
         raise ValueError("prompt.yaml must hold a list of records.")
