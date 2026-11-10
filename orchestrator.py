@@ -63,6 +63,58 @@ def _text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+FAILURE_CODES = (
+    "bad_command", "image_mismatch", "not_in_pool", "image_missing",
+    "unreadable_image", "exec_failed", "timeout", "tool_error", "vram",
+    "weights_missing", "invalid_json", "no_evidence",
+)
+
+
+def classify_tool_failure(message: str) -> str:
+    """Map a tool's own error text to a stable reason code.
+
+    Codes exist so a rejected tool is actionable: a VRAM guard failure is
+    transient (unload, retry) while missing weights are not, and the Brain
+    used to see neither, only `tool_failed`.
+    """
+    text = (message or "").lower()
+    if "vram guard" in text or "out of memory" in text or "cuda oom" in text:
+        return "vram"
+    if "weights missing" in text:
+        return "weights_missing"
+    if "timed out" in text or "timeout" in text:
+        return "timeout"
+    if "image not found" in text:
+        return "image_missing"
+    return "tool_error"
+
+
+def tool_failure_detail(stdout: str, stderr: str) -> tuple[str, str]:
+    """(code, message) from a failed tool run.
+
+    Tools report failures as `{"status": "error", "message": ...}` on
+    STDOUT with exit 1 (`tools/isic_common.py:fail`). Reading only stderr
+    discarded exactly the actionable sentence and left the round with
+    `re-execution exit 1:` plus torch warning noise, so VRAM guards and
+    missing checkpoints were invisible in every stored report.
+    """
+    import json as _json
+
+    message = ""
+    try:
+        payload = _json.loads(stdout or "")
+    except (TypeError, ValueError):
+        payload = None
+    if isinstance(payload, dict):
+        raw = payload.get("message")
+        if isinstance(raw, str) and raw.strip():
+            message = raw.strip()
+    if not message and stderr and stderr.strip():
+        message = stderr.strip()[-300:]
+    message = message[:300] or "no tool output"
+    return classify_tool_failure(message), message
+
+
 def load_record(prompt_file: Path, index: int) -> dict:
     records = yaml.safe_load(prompt_file.read_text(encoding="utf-8"))
     if index < 0 or index >= len(records):
@@ -100,7 +152,8 @@ def verify_receipt(
     cmd_text = (command or claimed.command or "").strip()
 
     def rejected(reason: str, *, exit_code=None,
-                 duration_ms=None) -> VerdictEnvelope:
+                 duration_ms=None,
+                 code: str = "tool_error") -> VerdictEnvelope:
         return VerdictEnvelope(
             ran=False,
             command=cmd_text or claimed.command,
@@ -109,6 +162,7 @@ def verify_receipt(
             reasoning=f"Receipt rejected: {reason}",
             uncertainty_flags=["tool_failed"],
             agent_flags=list(claimed.uncertainty_flags),
+            failure_code=code if code in FAILURE_CODES else "tool_error",
         )
 
     if not claimed.ran or claimed.exit_code != 0:
@@ -116,9 +170,9 @@ def verify_receipt(
     try:
         parts = shlex.split(cmd_text)
     except ValueError:
-        return rejected("unparseable command")
+        return rejected("unparseable command", code="bad_command")
     if len(parts) < 4 or parts[0] != "python" or parts[2] != "--image":
-        return rejected("command not in verifiable form")
+        return rejected("command not in verifiable form", code="bad_command")
     tool_rel, image_arg = parts[1], parts[3]
     try:
         tool = next(
@@ -126,16 +180,19 @@ def verify_receipt(
             if t.status == "ready" and t.command == tool_rel
         )
     except StopIteration:
-        return rejected(f"unknown or non-ready tool: {tool_rel}")
+        return rejected(f"unknown or non-ready tool: {tool_rel}",
+                        code="not_in_pool")
     # The referee must count exactly what the sessions were offered: a
     # verdict from a tool the pool excludes (the VLM tiers, support
     # tools) is a hallucinated command, never evidence — otherwise an
     # excluded tool could vote and pull a 5-6 GB model onto the GPU.
     if tool.name not in set(diagnostic_pool(manifest)):
-        return rejected(f"tool not in the diagnostic pool: {tool_rel}")
+        return rejected(f"tool not in the diagnostic pool: {tool_rel}",
+                        code="not_in_pool")
     record_image = str(resolve(str(record.get("image_path"))))
     if str(resolve(image_arg)) != record_image:
-        return rejected("image path does not match the record")
+        return rejected("image path does not match the record",
+                        code="image_mismatch")
     cmd = [sys.executable, str(resolve(tool_rel)), "--image", record_image]
     if "--metadata" in parts:
         # Metadata is re-taken from the record, never from agent text:
@@ -145,7 +202,8 @@ def verify_receipt(
     executed = shlex.join(cmd)
     image_sha = file_sha256(record_image)
     if not image_sha:
-        return rejected("image unreadable for receipt")
+        return rejected("image unreadable for receipt",
+                        code="unreadable_image")
     started = _time.perf_counter()
     try:
         proc = execute(
@@ -153,20 +211,26 @@ def verify_receipt(
             cwd=str(ROOT_DIR),
         )
     except Exception as exc:
-        return rejected(f"re-execution failed: {exc}")
+        code = ("timeout" if "timed out" in str(exc).lower()
+                else "exec_failed")
+        return rejected(f"re-execution failed: {exc}", code=code)
     duration_ms = max(0, int(round((_time.perf_counter() - started) * 1000)))
     if proc.returncode != 0:
-        return rejected(f"re-execution exit {proc.returncode}: "
-                        f"{proc.stderr.strip()[-300:]}",
-                        exit_code=proc.returncode, duration_ms=duration_ms)
+        code, detail = tool_failure_detail(proc.stdout, proc.stderr)
+        return rejected(f"re-execution exit {proc.returncode}: {detail}",
+                        exit_code=proc.returncode, duration_ms=duration_ms,
+                        code=code)
     try:
         actual = parse_tool_json(proc.stdout)
     except (ValueError, TypeError) as exc:
         return rejected(f"invalid tool JSON: {str(exc)[:300]}",
-                        exit_code=proc.returncode, duration_ms=duration_ms)
+                        exit_code=proc.returncode, duration_ms=duration_ms,
+                        code="invalid_json")
     if actual.status != "success":
-        return rejected(f"tool reported: {actual.message}",
-                        exit_code=proc.returncode, duration_ms=duration_ms)
+        message = actual.message or "no message"
+        return rejected(f"tool reported: {message}",
+                        exit_code=proc.returncode, duration_ms=duration_ms,
+                        code=classify_tool_failure(message))
     if (tool.category == "diagnostic"
             and (actual.disease_name is None
                  or actual.confidence_score is None)):
@@ -542,6 +606,7 @@ def run_round(
                  "receipt_id": v.receipt_id,
                  "exit_code": v.exit_code,
                  "duration_ms": v.duration_ms,
+                 "failure_code": v.failure_code,
                  "command_sha256": v.command_sha256,
                  "image_sha256": v.image_sha256,
                  "stdout_sha256": v.stdout_sha256}
@@ -694,6 +759,13 @@ def run_round(
         "sessions": sessions_log,
         "receipts": [receipt_ledger_row(v) for v in verdicts
                      if v.receipt_id],
+        "tool_failures": [
+            {"tool": v.tool or session_tools(v.command),
+             "code": v.failure_code,
+             "message": (v.reasoning or "").removeprefix(
+                 "Receipt rejected: ")[:300]}
+            for v in verdicts if v.failure_code
+        ],
         "llm_sessions": (llm_sessions + 1 + brain_sessions + 1
                          + specialist_sessions),
         "timings": timings,

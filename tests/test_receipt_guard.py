@@ -117,6 +117,95 @@ def test_failed_or_invalid_execution_never_becomes_evidence(harness):
     assert invalid.ran is False
     assert invalid.confidence is None
     assert "invalid tool JSON" in invalid.reasoning
+    assert invalid.failure_code == "invalid_json"
+
+
+def test_tool_stdout_error_message_reaches_the_rejection(harness):
+    """The tool's own {"status":"error","message":...} is the reason.
+
+    Tools print failures on stdout with exit 1; reading only stderr threw
+    the actionable sentence away and left `re-execution exit 1:`.
+    """
+    record, manifest, command = harness
+
+    result = orchestrator.verify_receipt(
+        claim(command, "Melanoma", 0.9),
+        record, manifest,
+        runner=lambda *args, **kwargs: Proc(
+            returncode=1,
+            stdout=json.dumps({
+                "status": "error",
+                "message": "VRAM guard: only 0.4 GB GPU free, need 2.0 GB",
+            }),
+        ),
+    )
+
+    assert result.ran is False
+    assert result.failure_code == "vram"
+    assert "only 0.4 GB GPU free" in result.reasoning
+
+
+def test_missing_weights_is_its_own_failure_code(harness):
+    record, manifest, command = harness
+
+    result = orchestrator.verify_receipt(
+        claim(command, "Melanoma", 0.9),
+        record, manifest,
+        runner=lambda *args, **kwargs: Proc(
+            returncode=1,
+            stdout=json.dumps({
+                "status": "error",
+                "message": "Weights missing at: models/isic-vit/best.pt",
+            }),
+        ),
+    )
+
+    assert result.failure_code == "weights_missing"
+    assert "models/isic-vit/best.pt" in result.reasoning
+
+
+def test_successful_receipt_carries_no_failure_code(harness):
+    record, manifest, command = harness
+
+    result = orchestrator.verify_receipt(
+        claim(command, "Melanoma", 0.9),
+        record, manifest,
+        runner=lambda *args, **kwargs: Proc(stdout=json.dumps({
+            "status": "success",
+            "disease_name": "Melanoma",
+            "confidence_score": 0.9,
+        })),
+    )
+
+    assert result.ran is True
+    assert result.failure_code is None
+
+
+def test_failure_code_is_printed_in_part_a(harness, tmp_path):
+    """A rejected tool is visible in the report, not only as a flag."""
+    from control.decide import build_report
+
+    record, manifest, command = harness
+    failed = orchestrator.verify_receipt(
+        claim(command, "Melanoma", 0.9),
+        record, manifest,
+        runner=lambda *args, **kwargs: Proc(
+            returncode=1,
+            stdout=json.dumps({"status": "error",
+                               "message": "VRAM guard: need 2.0 GB"}),
+        ),
+    )
+    report = build_report(
+        record, [failed],
+        {"decision": "inconclusive", "reason": "no receipted verdicts",
+         "rule": "no_evidence", "verdicts_counted": 0},
+        include_part_b=False,
+    )
+
+    assert "### Tool failures (control)" in report
+    assert "vram" in report
+    assert "VRAM guard: need 2.0 GB" in report
+    assert "Part B" not in report
 
 
 def test_image_mismatch_is_rejected_before_execution(harness):

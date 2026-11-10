@@ -343,10 +343,12 @@ def receipt_summary(verdict, n: int, tools: str = "") -> dict:
     items = list(verdict) if isinstance(verdict, (list, tuple)) else [verdict]
     primary = max(items, key=lambda v: v.confidence or 0.0)
     results = "; ".join(
-        f"{session_tools(v.command)}={v.predicted_class}"
-        + (f"({v.confidence})" if v.confidence is not None else "")
-        + (f" flags={','.join(v.uncertainty_flags)}"
-           if v.uncertainty_flags else "")
+        (f"{session_tools(v.command)}=FAILED({v.failure_code or 'tool_error'})"
+         if v.failure_code else
+         f"{session_tools(v.command)}={v.predicted_class}"
+         + (f"({v.confidence})" if v.confidence is not None else "")
+         + (f" flags={','.join(v.uncertainty_flags)}"
+            if v.uncertainty_flags else ""))
         for v in items
     )
     return {

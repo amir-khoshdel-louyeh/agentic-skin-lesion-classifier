@@ -95,6 +95,11 @@ class VerdictEnvelope(BaseModel, frozen=True):
     )
     tool: StrictStr | None = Field(default=None, min_length=1)
     duration_ms: StrictInt | None = Field(default=None, ge=0)
+    # Control-side classification of a rejected row. Agents cannot author
+    # it: verify_receipt overwrites it on every rejected verdict, so it is
+    # a reason code the referee and the Brain can act on ("vram" vs
+    # "weights_missing") instead of the uninformative `tool_failed` flag.
+    failure_code: StrictStr | None = Field(default=None, max_length=40)
     predicted_class: StrictStr | None = None
     confidence: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
     reasoning: StrictStr = ""

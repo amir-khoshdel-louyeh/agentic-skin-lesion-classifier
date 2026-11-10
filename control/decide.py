@@ -71,6 +71,7 @@ def receipt_ledger_row(verdict: VerdictEnvelope) -> dict:
         "stdout_sha256": verdict.stdout_sha256,
         "exit_code": verdict.exit_code,
         "duration_ms": verdict.duration_ms,
+        "failure_code": verdict.failure_code,
     }
 
 
@@ -252,8 +253,8 @@ def build_report(
         "",
         "### Receipts (re-executed numbers only)",
         "",
-        "| # | tool | class | confidence | exit | ms | flags (tool) | flags (agent) | reliability | receipt |",
-        "|---|------|-------|------------|------|----|--------------|---------------|-------------|---------",
+        "| # | tool | class | confidence | exit | ms | flags (tool) | flags (agent) | reliability | receipt | failure |",
+        "|---|------|-------|------------|------|----|--------------|---------------|-------------|---------|---------",
     ]
     for i, v in enumerate(verdicts):
         agent_flags = ",".join(str(f)[:40] for f in v.agent_flags) or "none"
@@ -266,13 +267,27 @@ def build_report(
             f"{','.join(v.uncertainty_flags) or 'none'} | "
             f"{agent_flags} | "
             f"{reliability_of(v.reasoning)} | "
-            f"{v.receipt_id or '—'} |"
+            f"{v.receipt_id or '—'} | "
+            f"{v.failure_code or '—'} |"
         )
     tools_seen = [receipt_tool(v.command) for v in verdicts
                   if v.is_countable()]
     if len(tools_seen) > len(set(tools_seen)):
         lines += ["", "- Note: repeated rows come from the same tool and add "
                   "no independent evidence; the referee counts each tool once."]
+    # A rejected tool used to leave no trace beyond a `tool_failed` flag,
+    # so the reason controlled whether the round could have had more
+    # evidence was lost. It is now printed in Part A, machine-authored.
+    failures = [v for v in verdicts if v.failure_code]
+    if failures:
+        lines += ["", "### Tool failures (control)", "",
+                  "| tool | code | message (control) |", "|---|---|---|"]
+        for v in failures:
+            message = (v.reasoning or "").removeprefix("Receipt rejected: ")
+            lines.append(
+                f"| {receipt_tool(v.command)} | {v.failure_code} | "
+                f"{message.replace('|', '/')[:240] or '—'} |"
+            )
     receipted = [v for v in verdicts if v.receipt_id]
     lines += ["", "### Receipt ledger (content hashes)", ""]
     if receipted:
