@@ -91,15 +91,23 @@ def decide(
             raise TypeError(
                 f"decide() takes VerdictEnvelope only, got "
                 f"{type(v).__name__}: advisory output is never countable.")
+    likely_class = None
+    likely_confidence = None
+
+    def _attach(decision: dict) -> dict:
+        decision.setdefault("likely_class", likely_class)
+        decision.setdefault("likely_confidence", likely_confidence)
+        return decision
+
     countable = [v for v in verdicts if v.is_countable()]
     if not countable:
-        return {
+        return _attach({
             "decision": "inconclusive",
             "reason": "no receipted verdicts",
             "rule": RULE_NO_EVIDENCE,
             "verdicts_counted": 0,
             "distinct_tools": 0,
-        }
+        })
     # One vote per TOOL, not per session. Running the same model twice must
     # never look like two independent confirmations (it used to: two rows
     # of isic_vit counted as "2 verdicts").
@@ -110,27 +118,38 @@ def decide(
             best[tool] = v
     unique = list(best.values())
     counted = len(countable)
+    _weights = weights or {}
+    _tally: dict[str, float] = {}
+    for _i, _v in enumerate(unique):
+        _w = _weights.get(_i, 1.0)
+        _tally[_v.predicted_class] = _tally.get(_v.predicted_class, 0.0) + _w
+    if _tally:
+        likely_class = max(_tally, key=_tally.get)
+        likely_confidence = max(
+            (v.confidence or 0.0) for v in unique
+            if v.predicted_class == likely_class
+        )
     # Machine rules run FIRST and in order of specificity. The critic is an
     # LLM voice: it may only raise suspicion when no deterministic rule
     # already fired, so Part A always reports a reproducible reason.
     for v in unique:
         if (v.predicted_class in MALIGNANT_CLASSES
                 and (v.confidence or 0.0) >= borderline_threshold):
-            return {
+            return _attach({
                 "decision": "suspicious",
                 "reason": f"malignancy vote ({v.confidence})",
                 "rule": RULE_MALIGNANCY,
                 "verdicts_counted": counted,
                 "distinct_tools": len(unique),
-            }
+            })
         if "borderline" in v.uncertainty_flags or (v.confidence or 0.0) < borderline_threshold:
-            return {
+            return _attach({
                 "decision": "suspicious",
                 "reason": f"borderline verdict ({v.predicted_class}, {v.confidence})",
                 "rule": RULE_BORDERLINE,
                 "verdicts_counted": counted,
                 "distinct_tools": len(unique),
-            }
+            })
     # confidence_threshold is the minimum confidence a BENIGN conclusion
     # may rest on. Raising it in the doctor file flags more cases, which
     # is what prompts.py promises; at the default it coincides with the
@@ -139,35 +158,35 @@ def decide(
             if v.confidence is not None and v.confidence < confidence_threshold]
     if weak:
         worst = min(weak, key=lambda v: v.confidence or 0.0)
-        return {
+        return _attach({
             "decision": "suspicious",
             "reason": (f"confidence below floor ({worst.predicted_class}, "
                        f"{worst.confidence} < {confidence_threshold})"),
             "rule": RULE_CONFIDENCE,
             "verdicts_counted": counted,
             "distinct_tools": len(unique),
-        }
+        })
     # A flagged image may never end as "benign": the quality verdict is a
     # machine measurement, so it binds here instead of relying on an LLM
     # critic to notice it. Malignancy/borderline rules above keep their
     # more specific reasons when they fire first.
     if quality_flagged:
-        return {
+        return _attach({
             "decision": "suspicious",
             "reason": ("image quality unresolved (flagged) — re-capture or "
                        "review before relying on this screening"),
             "rule": RULE_QUALITY,
             "verdicts_counted": counted,
             "distinct_tools": len(unique),
-        }
+        })
     if critic_objection:
-        return {
+        return _attach({
             "decision": "suspicious",
             "reason": "sustained critic objection",
             "rule": RULE_CRITIC,
             "verdicts_counted": counted,
             "distinct_tools": len(unique),
-        }
+        })
     tally: dict[str, float] = {}
     for i, v in enumerate(unique):
         # Weights are keyed by the deduped position: a tool's evidence is
@@ -175,14 +194,14 @@ def decide(
         w = (weights or {}).get(i, 1.0)
         tally[v.predicted_class] = tally.get(v.predicted_class, 0.0) + w
     winner = max(tally, key=tally.get)
-    return {
+    return _attach({
         "decision": "benign",
         "reason": f"weighted majority: {winner} ({tally[winner]})",
         "rule": RULE_MAJORITY,
         "verdicts_counted": counted,
         "distinct_tools": len(unique),
         "final_class": winner,
-    }
+    })
 
 
 PART_B_HEADER = "## Part B — LLM voices (explanatory, zero vote power)"
@@ -305,6 +324,11 @@ def build_report(
            if "distinct_tools" in decision else "")
         + ")",
     ]
+    if decision.get("likely_class"):
+        lines.append(
+            f"- Likely class (advisory): {decision['likely_class']} "
+            f"(confidence {decision.get('likely_confidence')})"
+        )
     if thresholds:
         lines.append(
             "- Thresholds in force: "

@@ -650,7 +650,9 @@ def run_round(
         }
     _emit("referee", {"decision": decision["decision"],
                        "reason": decision["reason"],
-                       "rule": decision.get("rule", "unknown")})
+                       "rule": decision.get("rule", "unknown"),
+                       "likely_class": decision.get("likely_class"),
+                       "likely_confidence": decision.get("likely_confidence")})
     _observe("referee", decision=decision["decision"],
              rule=decision.get("rule", "unknown"),
              counted=decision.get("verdicts_counted", 0))
