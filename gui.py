@@ -225,9 +225,13 @@ class App(tk.Tk):
         self.title("Skin Lesion Classifier — Cases & Doctor metrics")
         self.minsize(980, 640)
         try:
-            self.state("zoomed")  # open maximized
+            self.attributes("-zoomed", True)
         except tk.TclError:
-            self.geometry("1240x840")
+            try:
+                self.state("zoomed")
+            except tk.TclError:
+                self.geometry(
+                    f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
         self.configure(bg=BG)
         self._style()
         try:
@@ -236,6 +240,11 @@ class App(tk.Tk):
         except Exception as exc:  # noqa: BLE001 - show and exit cleanly
             messagebox.showerror("Startup failed", str(exc))
             raise SystemExit(1)
+        self.dataset_dir = ROOT_DIR
+        if self.project_records:
+            first = Path(self.project_records[0]["image_path"])
+            self.dataset_dir = (first.parent if first.is_absolute()
+                                else (ROOT_DIR / first).parent)
         self.prompt_path = write_combined_prompt(self._combined())
         self._reindex()
         self.photo: tk.PhotoImage | None = None
@@ -249,6 +258,12 @@ class App(tk.Tk):
         self._build()
         self._load_metrics()
         self._refresh_cases()
+        if self.cases.get_children():
+            try:
+                self.cases.selection_set(str(self.records[0]["_index"]))
+                self._on_case()
+            except (tk.TclError, IndexError, KeyError):
+                pass
         self.after(200, self._poll)
 
     # ----- records -----
@@ -291,8 +306,12 @@ class App(tk.Tk):
         header.pack(fill=tk.X, padx=12, pady=(10, 4))
         ttk.Label(header, text="Agentic Skin Lesion Classifier",
                   font=HEAD_FONT).pack(side=tk.LEFT)
-        ttk.Label(header, text=f"  {len(self.records)} cases",
-                  style="Muted.TLabel").pack(side=tk.LEFT, pady=6)
+        self.case_count_var = tk.StringVar(value=f"{len(self.records)} cases")
+        self.dataset_dir_var = tk.StringVar(value=str(self.dataset_dir))
+        ttk.Label(header, textvariable=self.case_count_var,
+                   style="Muted.TLabel").pack(side=tk.LEFT, pady=6)
+        ttk.Label(header, textvariable=self.dataset_dir_var, style="Muted.TLabel",
+                   font=("TkDefaultFont", 8)).pack(side=tk.LEFT, padx=12, pady=6)
         ttk.Label(header, text="Research use only",
                    style="Muted.TLabel").pack(side=tk.RIGHT)
         ttk.Button(header, text="Test System",
@@ -300,9 +319,11 @@ class App(tk.Tk):
 
         paned = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True, padx=12)
-        paned.add(self._case_card(), weight=2)
+        paned.add(self._case_card(), weight=1)
         right = ttk.Frame(self)
-        paned.add(right, weight=5)
+        paned.add(right, weight=3)
+        self._main_paned = paned
+        self.after(200, lambda: (print('CALLBACK FIRED', flush=True), self._position_main_paned()))
         self.tabs = ttk.Notebook(right)
         self.tabs.pack(fill=tk.BOTH, expand=True)
         self._build_main_tab()
@@ -337,7 +358,7 @@ class App(tk.Tk):
         ttk.Label(bar, textvariable=self.main_status_var,
                   style="Muted.TLabel").pack(side=tk.LEFT, padx=12)
         self.chain = tk.Canvas(tab, bg=CARD, highlightthickness=0,
-                               height=190)
+                                height=120)
         self.chain.pack(fill=tk.X, padx=10, pady=(0, 6))
         self.chain.bind("<Configure>", lambda _e: self._draw_chain())
         self.main_body = ttk.Frame(tab)
@@ -601,6 +622,20 @@ class App(tk.Tk):
         except OSError as exc:
             messagebox.showerror("Test System", str(exc))
 
+    def _position_main_paned(self) -> None:
+        paned = getattr(self, "_main_paned", None)
+        if paned is None:
+            return
+        width = self.winfo_width()
+        if width < 200:
+            self.after(200, self._position_main_paned)
+            return
+        try:
+            pos = max(200, int(width / 4))
+            paned.sashpos(0, pos)
+        except tk.TclError as exc:
+            print("SASHPOS error", exc, flush=True)
+
     def _on_stop(self) -> None:
         """Shut the system down."""
         self.destroy()
@@ -786,14 +821,12 @@ class App(tk.Tk):
         self._case_filter = {}
         ttk.Button(card, text="Filter cases…",
                    command=self._on_filter_cases).pack(fill=tk.X, pady=(4, 6))
-        cols = ("case", "info", "status")
+        cols = ("case", "status")
         self.cases = ttk.Treeview(card, columns=cols, show="headings",
                                   height=14, selectmode="browse")
         self.cases.heading("case", text="Case")
-        self.cases.heading("info", text="Age / Sex")
         self.cases.heading("status", text="Report")
-        self.cases.column("case", width=140)
-        self.cases.column("info", width=100)
+        self.cases.column("case", width=220)
         self.cases.column("status", width=60, anchor=tk.CENTER)
         self.cases.pack(fill=tk.BOTH, expand=True)
         self.cases.bind("<<TreeviewSelect>>", self._on_case)
@@ -945,6 +978,8 @@ class App(tk.Tk):
             messagebox.showerror("Import folder", message or "No images found.")
             return
         self.custom_records.extend(records)
+        self.dataset_dir = folder
+        self.dataset_dir_var.set(str(folder))
         self._persist_cases()
         self._refresh_cases()
         index = len(self.project_records) + len(self.custom_records) - 1
@@ -1246,6 +1281,8 @@ class App(tk.Tk):
                    command=dialog.destroy).pack(side=tk.LEFT)
 
     def _refresh_cases(self) -> None:
+        if hasattr(self, "case_count_var"):
+            self.case_count_var.set(f"{len(self.records)} cases")
         if not hasattr(self, "cases"):
             return  # search box initialised before the treeview
         keep = self._selected()
@@ -1257,13 +1294,73 @@ class App(tk.Tk):
             if rec.get("_custom"):
                 name = f"{name} *"
             self.cases.insert("", tk.END, iid=str(rec["_index"]), values=(
-                name, f"{meta.get('age', '—')}, {meta.get('sex', '—')}",
-                done))
+                name, done))
         if keep is not None:
             try:
                 self.cases.selection_set(str(keep["_index"]))
             except tk.TclError:
                 pass
+
+    def _lookup_metadata(self, image_path: str) -> dict:
+        cache = getattr(self, "_metadata_cache", None)
+        if cache is None:
+            cache = {}
+            self._metadata_cache = cache
+        if image_path in cache:
+            return dict(cache[image_path])
+        stem = Path(image_path).stem
+        metadata: dict = {}
+        # ISIC2019 challenge test ground truth.
+        gt_path = ROOT_DIR / "dataset" / "ISIC2019_challenge_test" / "ISIC_2019_Test_GroundTruth.csv"
+        if gt_path.is_file():
+            try:
+                import csv as _csv
+                from control.eval import DX_TO_CLASS as _DX
+                with gt_path.open(encoding="utf-8", newline="") as handle:
+                    for row in _csv.DictReader(handle):
+                        if (row.get("image") or "").strip() != stem:
+                            continue
+                        def _is_one(value):
+                            try:
+                                return float(value or 0) == 1.0
+                            except ValueError:
+                                return False
+                        positives = [name for code, name in _DX.items()
+                                     if _is_one(row.get(code))]
+                        is_unk = _is_one(row.get("UNK"))
+                        if len(positives) == 1 and not is_unk:
+                            metadata["ground_truth"] = positives[0]
+                        elif not positives and is_unk:
+                            metadata["ground_truth"] = "UNK"
+                        break
+            except (OSError, ValueError):
+                pass
+        # ISIC training metadata (full/test) when the image stem matches.
+        for meta_name in ("ISIC_2019_Training_Metadata.csv",):
+            for base in ("ISIC2019_full", "ISIC2019_test"):
+                meta_path = ROOT_DIR / "dataset" / base / meta_name
+                if not meta_path.is_file():
+                    continue
+                try:
+                    import csv as _csv
+                    with meta_path.open(encoding="utf-8", newline="") as handle:
+                        for row in _csv.DictReader(handle):
+                            if (row.get("image") or "").strip() != stem:
+                                continue
+                            if row.get("age_approx") not in (None, ""):
+                                try:
+                                    metadata["age"] = int(float(row["age_approx"]))
+                                except ValueError:
+                                    metadata["age_approx"] = row["age_approx"]
+                            if row.get("sex") not in (None, ""):
+                                metadata["sex"] = row["sex"]
+                            if row.get("anatom_site_general") not in (None, ""):
+                                metadata["anatom_site"] = row["anatom_site_general"]
+                            break
+                except (OSError, ValueError):
+                    pass
+        cache[image_path] = metadata
+        return dict(metadata)
 
     def _on_case(self, _event=None) -> None:
         rec = self._selected()
@@ -1272,9 +1369,12 @@ class App(tk.Tk):
         if getattr(self, "main_case_var", None) is not None:
             self.main_case_var.set(
                 f"Case {rec['_index']}: {Path(rec['image_path']).stem}")
+        looked_up = self._lookup_metadata(rec.get("image_path", ""))
+        merged = dict(looked_up)
+        merged.update(rec.get("metadata") or {})
         record = {
             "image_path": rec.get("image_path"),
-            "metadata": rec.get("metadata", {}) or {},
+            "metadata": merged,
         }
         self.meta_text.configure(state=tk.NORMAL)
         self.meta_text.delete("1.0", tk.END)
