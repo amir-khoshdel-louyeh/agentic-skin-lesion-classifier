@@ -83,9 +83,6 @@ HEAD_FONT = ("TkDefaultFont", 16, "bold")
 STAGES = (
     ("quality", "Quality"),
     ("brain", "Brain"),
-    ("s1", "Session 1"),
-    ("s2", "Session 2"),
-    ("s3", "Session 3"),
     ("critic", "Critic"),
     ("spec", "Specialists"),
     ("referee", "Referee"),
@@ -581,25 +578,28 @@ class App(tk.Tk):
 
     # ----- chain avatars -----
     def _reset_stages(self) -> None:
+        self._stage_labels = {key: label for key, label in STAGES}
+        self._stage_order = [key for key, _ in STAGES]
         self._stage_state = {key: {"active": False, "sub": ""}
-                             for key, _ in STAGES}
+                             for key in self._stage_order}
 
     def _draw_chain(self) -> None:
         canvas = self.chain
         canvas.delete("all")
         width = max(canvas.winfo_width(), 200)
         height = max(canvas.winfo_height(), 120)
-        n = len(STAGES)
+        n = len(self._stage_order)
         radius = 30
         margin = 60
         step = (width - 2 * margin) / (n - 1) if n > 1 else 0
         y = height / 2 - 10
         points = []
-        for i, (key, _label) in enumerate(STAGES):
+        for i, key in enumerate(self._stage_order):
             points.append((margin + i * step, y))
         for (x1, y1), (x2, y2) in zip(points, points[1:]):
             canvas.create_line(x1, y1, x2, y2, fill=GRAY_AVATAR, width=3)
-        for (key, label), (x, y) in zip(STAGES, points):
+        for key, (x, y) in zip(self._stage_order, points):
+            label = self._stage_labels.get(key, key)
             state = self._stage_state.get(key, {})
             fill = GREEN_AVATAR if state.get("active") else GRAY_AVATAR
             canvas.create_oval(x - radius, y - radius, x + radius,
@@ -631,7 +631,16 @@ class App(tk.Tk):
                 "session running…")
         elif stage == "session":
             n = payload.get("n", 0)
-            self._activate(f"s{n}", str(payload.get("class", "") or ""))
+            key = f"s{n}"
+            if key not in self._stage_state:
+                self._stage_labels[key] = f"Session {n}"
+                if "critic" in self._stage_order:
+                    self._stage_order.insert(
+                        self._stage_order.index("critic"), key)
+                else:
+                    self._stage_order.append(key)
+                self._stage_state[key] = {"active": False, "sub": ""}
+            self._activate(key, str(payload.get("class", "") or ""))
             self.main_status_var.set(
                 f"Session {n} done ({payload.get('class', '?')}) — "
                 "Brain steering…")
