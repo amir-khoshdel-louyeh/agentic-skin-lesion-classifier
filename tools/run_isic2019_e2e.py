@@ -488,10 +488,19 @@ def confusion_summary(state_path: Path) -> dict:
         row.update({prediction: 0 for prediction in triage_columns})
 
     unk_count = 0
+    case_details: list[dict[str, object]] = []
     for entry in results.values():
         truth = entry.get("truth")
         if truth == "UNK":
             unk_count += 1
+            case_details.append({
+                "stem": entry.get("stem"),
+                "truth": truth,
+                "decision": entry.get("decision"),
+                "predicted_class": entry.get("predicted_class"),
+                "report": entry.get("report"),
+                "tool_votes": entry.get("tool_votes", []),
+            })
             continue
         if truth not in class_names:
             raise ValueError(f"Unknown ground-truth class in journal: {truth!r}")
@@ -517,7 +526,14 @@ def confusion_summary(state_path: Path) -> dict:
             "Melanoma", "Squamous cell carcinoma"
         } else "Other 6 classes"
         triage_rows[actual_group][decision] += 1
-
+        case_details.append({
+            "stem": entry.get("stem"),
+            "truth": truth,
+            "decision": decision,
+            "predicted_class": predicted_class,
+            "report": entry.get("report"),
+            "tool_votes": entry.get("tool_votes", []),
+        })
     selected_total = header.get("selected_total", len(results))
     return {
         "selection_mode": header.get("selection_mode"),
@@ -525,6 +541,7 @@ def confusion_summary(state_path: Path) -> dict:
         "completed_total": len(results),
         "remaining": max(0, selected_total - len(results)),
         "unk_excluded_from_matrices": unk_count,
+        "case_details": case_details,
         "triage_matrix": {
             "rows": list(triage_rows),
             "columns": list(triage_columns),
@@ -547,11 +564,12 @@ def _atomic_write(path: Path, contents: str) -> None:
     os.replace(temp_path, path)
 
 
-def write_confusion_outputs(state_path: Path) -> tuple[Path, Path, Path]:
+def write_confusion_outputs(state_path: Path) -> tuple[Path, Path, Path, Path]:
     summary = confusion_summary(state_path)
     json_path = state_path.with_name(f"{state_path.stem}_confusion.json")
     triage_csv = state_path.with_name(f"{state_path.stem}_triage_confusion.csv")
     class_csv = state_path.with_name(f"{state_path.stem}_class_confusion.csv")
+    details_csv = state_path.with_name(f"{state_path.stem}_case_details.csv")
     _atomic_write(
         json_path,
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
@@ -573,7 +591,27 @@ def write_confusion_outputs(state_path: Path) -> tuple[Path, Path, Path]:
                           for name in matrix["columns"])]
             )
         _atomic_write(path, buffer.getvalue())
-    return json_path, triage_csv, class_csv
+
+    details_buffer = io.StringIO(newline="")
+    details_writer = csv.writer(details_buffer)
+    details_writer.writerow(
+        ["Case", "Ground truth", "Decision", "Predicted class", "Tool votes"]
+    )
+    for detail in summary.get("case_details", []):
+        votes = "; ".join(
+            f"{vote.get('tool')}: {vote.get('predicted_class')} "
+            f"({vote.get('confidence')})"
+            for vote in detail.get("tool_votes", [])
+        )
+        details_writer.writerow([
+            detail.get("stem"),
+            detail.get("truth"),
+            detail.get("decision"),
+            detail.get("predicted_class"),
+            votes,
+        ])
+    _atomic_write(details_csv, details_buffer.getvalue())
+    return json_path, triage_csv, class_csv, details_csv
 
 
 def stage_report(case: dict, record_index: int):
@@ -586,6 +624,39 @@ def stage_report(case: dict, record_index: int):
             flush=True,
         )
     return report
+
+
+def parse_tool_votes(report_text: str) -> list[dict[str, object]]:
+    votes: list[dict[str, object]] = []
+    for line in report_text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        parts = [part.strip() for part in stripped.strip("|").split("|")]
+        if len(parts) < 9:
+            continue
+        if parts[0] == "#" or parts[1].lower() == "tool":
+            continue
+        try:
+            int(parts[0])
+        except ValueError:
+            continue
+        tool = parts[1]
+        predicted_class = parts[2] if parts[2] and parts[2] != "—" else None
+        try:
+            confidence = float(parts[3]) if parts[3] and parts[3] != "—" else None
+        except ValueError:
+            confidence = None
+        tool_flags = [flag for flag in parts[6].split(",") if flag and flag != "none"]
+        agent_flags = [flag for flag in parts[7].split(",") if flag and flag != "none"]
+        votes.append({
+            "tool": tool,
+            "predicted_class": predicted_class,
+            "confidence": confidence,
+            "tool_uncertainty_flags": tool_flags,
+            "agent_uncertainty_flags": agent_flags,
+        })
+    return votes
 
 
 def blur_variance(image_path) -> float:
@@ -726,9 +797,10 @@ def main() -> int:
                 strict_models=args.strict_models,
                 on_stage=stage_report(case, record_index),
             )
+            report_text = report_path.read_text(encoding="utf-8")
             decision_match = re.search(
                 r"^- Decision: \*\*(benign|suspicious|inconclusive)\*\* — (.*)$",
-                report_path.read_text(encoding="utf-8"),
+                report_text,
                 flags=re.MULTILINE,
             )
             if decision_match is None:
@@ -750,6 +822,7 @@ def main() -> int:
                 raise ValueError(
                     f"Could not read final class from {report_path}"
                 )
+            tool_votes = parse_tool_votes(report_text)
         except KeyboardInterrupt:
             print(
                 "\nInterrupted. Completed cases are saved; rerun this command "
@@ -784,11 +857,12 @@ def main() -> int:
             "decision": decision,
             "predicted_class": predicted_class,
             "report": str(report_path),
+            "tool_votes": tool_votes,
             "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         })
         completed.add(case["stem"])
         print(
-            f"Completed {len(completed)}/{len(cases)}: {case['stem']} "
+            f"Completed {len(completed)}/{len(selected)}: {case['stem']} "
             f"-> {report_path}",
             flush=True,
         )

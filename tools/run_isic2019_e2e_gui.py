@@ -215,36 +215,64 @@ class DatasetRunnerGUI(tk.Tk):
         return tree
 
     def _load_dataset(self) -> None:
+        if getattr(self, "_dataset_loading", False):
+            return
+        self._dataset_loading = True
+        self.start_button.configure(state=tk.DISABLED)
+        self.status.set("Loading dataset metadata…")
+        threading.Thread(
+            target=self._load_dataset_worker,
+            args=(self.high_quality.get(),),
+            daemon=True,
+        ).start()
+
+    def _load_dataset_worker(self, high_quality: bool) -> None:
         try:
             cases, _ = discover_cases()
-            if self.high_quality.get():
-                cases = [
-                    case for case in cases
-                    if blur_variance(
-                        ROOT_DIR / case["image_path"]) >= 60.0
-                ]
-        except Exception as exc:
+            if high_quality:
+                filtered = []
+                for case in cases:
+                    if blur_variance(ROOT_DIR / case["image_path"]) >= 60.0:
+                        filtered.append(case)
+                cases = filtered
+            counts = {
+                code: sum(case["truth"] == name for case in cases)
+                for code, name in DX_TO_CLASS.items()
+            }
+            unknown = sum(case["truth"] == "UNK" for case in cases)
+            self.after(
+                0, self._finish_load_dataset, cases, counts, unknown, None
+            )
+        except Exception as exc:  # noqa: BLE001 - report to the UI
+            self.after(0, self._finish_load_dataset, None, None, 0, exc)
+
+    def _finish_load_dataset(self, cases, counts, unknown, exc) -> None:
+        self._dataset_loading = False
+        if exc is not None:
             self.status.set(f"Dataset load failed: {exc}")
             self.start_button.configure(state=tk.DISABLED)
             messagebox.showerror("Dataset error", str(exc))
             return
-        self.class_counts = {
-            code: sum(case["truth"] == name for case in cases)
-            for code, name in DX_TO_CLASS.items()
-        }
+        self.class_counts = counts
         for code, count in self.class_counts.items():
             getattr(self, f"available_{code}").configure(
                 text=f"available: {count}"
             )
-            self.quota_vars[code].set(str(min(20, count)))
+            current = self.quota_vars[code].get().strip()
+            try:
+                value = int(current)
+            except ValueError:
+                value = None
+            if current == "" or value is None or value < 0 or value > count:
+                self.quota_vars[code].set(str(min(20, count)))
             for widget in self.quota_widgets:
                 if str(widget.cget("textvariable")) == str(self.quota_vars[code]):
                     widget.configure(to=count)
-        unknown = sum(case["truth"] == "UNK" for case in cases)
         self.status.set(
             f"{len(cases)} images; {sum(self.class_counts.values())} labelled; "
             f"{unknown} UNK"
         )
+        self.start_button.configure(state=tk.NORMAL)
         self._update_quota_state()
 
     def _state_file(self) -> Path:
@@ -436,6 +464,7 @@ class DatasetRunnerGUI(tk.Tk):
                             self._update_progress(
                                 int(match.group(1)), int(match.group(2))
                             )
+                            self._refresh_matrices()
                 elif kind == "done":
                     self.process = None
                     self.start_button.configure(state=tk.NORMAL)
@@ -451,10 +480,13 @@ class DatasetRunnerGUI(tk.Tk):
 
     def _refresh_matrices(self) -> None:
         state_path = self._state_file()
-        if not state_path.exists() or self.process is not None:
+        if not state_path.exists():
             return
+        if getattr(self, "_refreshing", False):
+            return
+        self._refreshing = True
         try:
-            json_path, _, _ = write_confusion_outputs(state_path)
+            json_path, _, _, _ = write_confusion_outputs(state_path)
             summary = json.loads(json_path.read_text(encoding="utf-8"))
             self._populate_tree(self.triage_tree, summary["triage_matrix"])
             self._populate_tree(
@@ -470,6 +502,8 @@ class DatasetRunnerGUI(tk.Tk):
             )
         except Exception as exc:
             messagebox.showerror("Could not build confusion matrix", str(exc))
+        finally:
+            self._refreshing = False
 
     @staticmethod
     def _populate_tree(tree: ttk.Treeview, matrix: dict) -> None:
