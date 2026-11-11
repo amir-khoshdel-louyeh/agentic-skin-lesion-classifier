@@ -42,9 +42,12 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from control.eval import DX_TO_CLASS
-
 ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from control.eval import DX_TO_CLASS  # noqa: E402
+
 DEFAULT_STATE = ROOT_DIR / "report" / "isic2019_challenge_test_e2e.jsonl"
 DEFAULT_AUDIT = ROOT_DIR / "report" / "audit.jsonl"
 

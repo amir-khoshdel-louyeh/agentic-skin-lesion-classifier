@@ -2,10 +2,13 @@
 
 import csv
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from tools.verify_e2e_run import main, verify_run
 
+ROOT = Path(__file__).resolve().parent.parent
 RID = "a" * 64
 OTHER_RID = "c" * 64
 SHA = "b" * 64
@@ -337,6 +340,23 @@ def test_cli_prints_recall_and_confusion(tmp_path, capsys):
     assert "Per-class recall" in printed
     assert "Confusion (truth / output)" in printed
     assert "MEL" in printed
+
+
+def test_cli_runs_as_a_script(tmp_path):
+    """`python tools/verify_e2e_run.py` must find `control` on its own."""
+    state, audit = _multi_fixture(tmp_path, [
+        {"stem": "ISIC_1", "truth": "Melanoma", "decision": "benign",
+         "predicted_class": "Melanoma",
+         "reason": "weighted majority: Melanoma (2)"},
+    ])
+
+    completed = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "verify_e2e_run.py"),
+         "--state", str(state), "--audit", str(audit)],
+        cwd=ROOT, capture_output=True, text=True, check=False)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "Per-class recall" in completed.stdout
 
 
 def test_missing_journal_is_reported_not_raised(tmp_path):
