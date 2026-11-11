@@ -205,12 +205,14 @@ The checkpoint-backed receipt integration test executes the local triage checkpo
 `tools/verify_e2e_run.py` audits a finished sweep written by `tools/run_isic2019_e2e.py`: report structure and research-use footer, receipt ids and durations, a failure code on every `tool_failed` row, cached rows proving an earlier identical execution, the execution counters, audit receipt hashes plus ABCDE/segmentation evidence, and populated case-detail classes.
 
 ```bash
-.venv/bin/python tools/run_isic2019_e2e.py --selection random --seed 20261201 --limit 4
+# balanced sweep: 16 cases, two from each of the eight ISIC classes
+.venv/bin/python tools/run_isic2019_e2e.py --balanced 16 --seed 20261201
+
 .venv/bin/python tools/verify_e2e_run.py --state report/isic2019_challenge_test_e2e.jsonl \
-  --min-cases 4 --require-cache --require-segmentation
+  --min-cases 16 --require-cache --require-segmentation
 ```
 
-Drop `--limit` to resume the same selection over the rest of the set; drop `--require-segmentation` on a host that cannot hold MedSAM. The checker exits non-zero on any failed invariant.
+`--balanced TOTAL` is exact mode with the quotas derived: `16` is two per class, `20` is `3,3,3,3,2,2,2,2` with the remainder going to a seeded subset of classes; UNK images are excluded. It is reproducible from `--seed` and resumable — rerunning the same command continues the same selection (`--limit 4` first is a cheap prefix smoke test, since the selection mixes classes). `--plan` validates and prints the subset without running inference. Drop `--require-segmentation` on a host that cannot hold MedSAM. The checker exits non-zero on any failed invariant.
 
 ### Reproducible artefacts and dependencies
 

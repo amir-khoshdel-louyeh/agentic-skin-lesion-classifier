@@ -71,6 +71,15 @@ def parse_args() -> argparse.Namespace:
         help="Exact class quota, repeat once per class (e.g. --quota MEL=20).",
     )
     parser.add_argument(
+        "--balanced",
+        type=int,
+        default=None,
+        metavar="TOTAL",
+        help="Exact selection of TOTAL cases split evenly across the eight "
+             "ISIC classes (e.g. --balanced 16 = 2 per class). Extra cases "
+             "go to a seeded random subset of classes.",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=None,
@@ -112,6 +121,13 @@ def parse_args() -> argparse.Namespace:
         parser.error(str(exc))
     if args.quota and args.selection != "exact":
         parser.error("--quota requires --selection exact.")
+    if args.balanced is not None:
+        if args.balanced < 1:
+            parser.error("--balanced must be greater than zero.")
+        if args.quota:
+            parser.error("--balanced and --quota are mutually exclusive.")
+        if args.selection not in (None, "exact"):
+            parser.error("--balanced requires --selection exact (or omit it).")
     return args
 
 
@@ -273,12 +289,36 @@ def parse_quotas(values: list[str] | None) -> dict[str, int] | None:
     return quotas
 
 
+def balanced_quotas(total: int, rng: random.Random) -> dict[str, int]:
+    """Split `total` across the eight classes as evenly as possible.
+
+    The remainder is assigned to a seeded random subset of classes, so a
+    balanced run is reproducible from its seed instead of always
+    over-sampling the first codes in `DX_TO_CLASS` order.
+    """
+    codes = list(DX_TO_CLASS)
+    base, extra = divmod(total, len(codes))
+    order = list(codes)
+    rng.shuffle(order)
+    promoted = set(order[:extra])
+    return {code: base + (1 if code in promoted else 0) for code in codes}
+
+
 def choose_cases(
     cases: list[dict[str, str]],
     requested_mode: str | None = None,
     requested_quotas: dict[str, int] | None = None,
     requested_seed: int | None = None,
+    requested_total: int | None = None,
 ) -> tuple[list[dict[str, str]], dict]:
+    if requested_total is not None:
+        if requested_quotas is not None:
+            raise ValueError("--balanced and --quota are mutually exclusive.")
+        if requested_mode not in (None, "exact"):
+            raise ValueError("--balanced requires --selection exact.")
+        if requested_total < 1:
+            raise ValueError("--balanced must be greater than zero.")
+        requested_mode = "exact"
     if requested_mode is None and not sys.stdin.isatty():
         raise RuntimeError(
             "A new run needs interactive selection. Start it from a terminal."
@@ -321,7 +361,13 @@ def choose_cases(
         return selected, selection
 
     quotas = requested_quotas
-    if quotas is None:
+    if requested_total is not None:
+        quotas = balanced_quotas(requested_total, rng)
+        print(
+            f"Balanced subset requested: {requested_total} images across "
+            f"{len(DX_TO_CLASS)} classes; quotas: {quotas}"
+        )
+    elif quotas is None:
         if not sys.stdin.isatty():
             raise RuntimeError("Exact selection needs the eight class quotas.")
         print("Enter the exact count for each class; zero is allowed.")
@@ -373,7 +419,6 @@ def choose_cases(
         "quotas": quotas,
     }
     print(f"Subset total: {len(selected)} images; quotas: {quotas}")
-    print("Note: at least 20 images per class means at least 160 rounds.")
     print(
         f"Exact subset created: {len(selected)} images; "
         f"UNK samples ({unknown_count}) are not included in this mode. "
@@ -842,7 +887,7 @@ def main() -> int:
         selected, selection = load_saved_selection(header, cases)
         if not completed.issubset({case["stem"] for case in selected}):
             raise ValueError("The journal contains completed cases outside its selection.")
-    elif args.plan:
+    elif args.plan and args.selection is None and args.balanced is None:
         counts = available_counts(cases)
         print(
             f"Dataset: {len(cases)} images; "
@@ -859,7 +904,13 @@ def main() -> int:
             requested_mode=args.selection,
             requested_quotas=args.quotas,
             requested_seed=args.seed,
+            requested_total=args.balanced,
         )
+        if args.plan:
+            print(f"Selection: {selection['selection_mode']} "
+                  f"({len(selected)} cases); quotas: {selection['quotas']}")
+            print(f"Journal: {state_path} (plan mode does not create it)")
+            return 0
         record_base = next_record_index()
         header = {
             "event": "run",
