@@ -1,7 +1,22 @@
 version: 2
 tools:
+  # Read-only availability report: weights present, calibration gate,
+  # requirements. No GPU, no model load.
+  - name: tool-status
+    command: tools/tool_status.py
+    weights: []
+    category: utility
+    requires: []
+    produces: [tool_status]
+    modality: text
+    calibrated: false
+    vram_budget_gb: 0.0
+    tier: utility
+    status: ready
+
   - name: skin-lesion-mid
     command: tools/skin_lesion_mid.py
+    weights: [models/dermai-b0-8class]
     status: ready
     category: diagnostic
     requires: [image]
@@ -16,6 +31,7 @@ tools:
 
   - name: skin-lesion-high
     command: tools/skin_lesion_high.py
+    weights: [models/derm-cnn-8class, models/multimodal-8class, models/isic-convnext-tiny, models/ensemble-high]
     status: ready
     category: diagnostic
     requires: [image]
@@ -31,6 +47,7 @@ tools:
 
   - name: ham10000-cnn
     command: tools/ham10000_cnn.py
+    weights: [models/derm-cnn-8class]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -55,6 +72,7 @@ tools:
 
   - name: drdiag-vlm
     command: tools/drdiag_vlm.py
+    weights: [models/drdiag-vlm]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict, explanation]
@@ -66,6 +84,7 @@ tools:
 
   - name: multimodal-fusion
     command: tools/multimodal_fusion.py
+    weights: [models/multimodal-8class, models/isic-convnext-tiny]
     category: diagnostic
     requires: [image, metadata]
     produces: [screening_verdict]
@@ -124,6 +143,7 @@ tools:
 
   - name: dermai-b0
     command: tools/dermai_b0.py
+    weights: [models/dermai-b0-8class]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -149,6 +169,7 @@ tools:
 
   - name: ensemble-high
     command: tools/ensemble_high.py
+    weights: [models/derm-cnn-8class, models/multimodal-8class, models/ensemble-high]
     category: diagnostic
     requires: [image, metadata]
     produces: [screening_verdict]
@@ -164,6 +185,7 @@ tools:
   # Weights are git-ignored; tools/train_isic.py rebuilds them.
   - name: isic-efficientnet-b4
     command: tools/isic_efficientnet_b4.py
+    weights: [models/isic-efficientnet-b4]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -177,6 +199,7 @@ tools:
 
   - name: isic-resnet50
     command: tools/isic_resnet50.py
+    weights: [models/isic-resnet50]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -190,6 +213,7 @@ tools:
 
   - name: isic-vit
     command: tools/isic_vit.py
+    weights: [models/isic-vit-b16]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -209,6 +233,7 @@ tools:
   #   small acc 0.8292, ECE 0.0595, MEL 0.9000, SCC 0.7000 — PASSES.
   - name: isic-convnext-tiny
     command: tools/isic_convnext_tiny.py
+    weights: [models/isic-convnext-tiny]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -220,6 +245,7 @@ tools:
 
   - name: isic-convnext-small
     command: tools/isic_convnext_small.py
+    weights: [models/isic-convnext-small]
     category: diagnostic
     requires: [image]
     produces: [screening_verdict]
@@ -232,6 +258,7 @@ tools:
   # Support tier: boundary evidence, not a vote. MedSAM (SAM ViT-B).
   - name: lesion-segmentation
     command: tools/lesion_segmentation.py
+    weights: [models/medsam-vit-base]
     category: analysis
     requires: [image]
     produces: [lesion_mask, segmentation_metrics]

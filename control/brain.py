@@ -82,7 +82,8 @@ def diagnostic_pool(manifest) -> list[str]:
 
 def build_brain_prompt(record: dict, quality_text: str,
                         history: list[dict], role_text: str,
-                        pool_names: list[str]) -> str:
+                        pool_names: list[str],
+                        availability: str = "") -> str:
     """Prompt the Brain for the next order. Text only — no image path."""
     metadata = json.dumps(record.get("metadata", {}), ensure_ascii=False)
     if not history:
@@ -122,8 +123,10 @@ def build_brain_prompt(record: dict, quality_text: str,
         f"Quality Agent: {quality_text}\n"
         f"{step}\n"
         f"Hintable tools (hint only, sessions may ignore): "
-        f"{', '.join(pool_names) or 'none'}\n\n"
-        "Reply with exactly one JSON object, no other text: "
+        f"{', '.join(pool_names) or 'none'}\n"
+        + (f"Tool availability (control-side, read-only): {availability}\n"
+           if availability else "")
+        + "\nReply with exactly one JSON object, no other text: "
         + BRAIN_SCHEMA
     )
 
@@ -191,10 +194,20 @@ def run_brain_step(record: dict, quality_text: str, history: list[dict],
                        f"{str(exc)[:150]}"}
     from skin_agent import run_openclaw_cli  # lazy: CLI-only dependency
 
+    # Cheap filesystem check, no model load: tell the supervisor which
+    # hintable tools cannot actually run, so its steer stops pointing
+    # sessions at a tool with absent weights or a failed gate.
+    availability = ""
+    try:
+        from control.toolstatus import availability_line
+        availability = availability_line(pool_names)
+    except Exception:  # noqa: BLE001 - context only
+        availability = ""
+
     try:
         response = run_openclaw_cli(
             build_brain_prompt(record, quality_text, history, role_text,
-                               pool_names),
+                               pool_names, availability=availability),
             agent_id=agent_id, show_command=False)
     except Exception as exc:  # noqa: BLE001 - supervisor is advisory
         return {"steer": "", "suggested_subset": [], "stop": True,

@@ -15,6 +15,10 @@ from pydantic import BaseModel, Field, ValidationError
 class ToolEntry(BaseModel, frozen=True):
     name: str = Field(min_length=1)
     command: str = Field(min_length=1)
+    # Repo-relative weight paths this tool loads. Declared rather than
+    # discovered so `control.toolstatus` can answer "is this tool usable?"
+    # without importing torch or guessing at model-directory names.
+    weights: list[str] = Field(default_factory=list)
     category: str = Field(min_length=1)
     requires: list[str] = Field(default_factory=list)
     produces: list[str] = Field(default_factory=list)
