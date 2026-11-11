@@ -40,6 +40,12 @@ def fail(message: str) -> int:
 
 
 def mask_metrics(mask: np.ndarray) -> dict:
+    """Flat, strictly-typed boundary metrics for the shared JSON contract.
+
+    Nested dicts (`bbox`, `centroid_offset`) failed `control.ToolResult`,
+    whose `metrics` map accepts numbers/bools only, so every value is
+    flattened to a scalar key.
+    """
     h, w = mask.shape
     area = int(mask.sum())
     frac = area / float(h * w)
@@ -50,18 +56,27 @@ def mask_metrics(mask: np.ndarray) -> dict:
         "area_fraction": round(frac, 4),
         "touches_border": bool(mask[0, :].any() or mask[-1, :].any()
                                or mask[:, 0].any() or mask[:, -1].any()),
-        "bbox": None,
-        "compactness": None,
-        "solidity": None,
-        "border_index": None,
-        "centroid_offset": None,
+        # Zeros, not None: an empty mask is real evidence (the
+        # `mask_empty` flag), and the strict `metrics` contract accepts
+        # numbers only.
+        "bbox_x0": 0.0,
+        "bbox_y0": 0.0,
+        "bbox_x1": 0.0,
+        "bbox_y1": 0.0,
+        "compactness": 0.0,
+        "solidity": 0.0,
+        "border_index": 0.0,
+        "centroid_dx": 0.0,
+        "centroid_dy": 0.0,
     }
     if area == 0:
         return metrics
     ys, xs = np.nonzero(mask)
     x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
-    metrics["bbox"] = {"x0": round(x0 / w, 4), "y0": round(y0 / h, 4),
-                       "x1": round(x1 / w, 4), "y1": round(y1 / h, 4)}
+    metrics.update({
+        "bbox_x0": round(x0 / w, 4), "bbox_y0": round(y0 / h, 4),
+        "bbox_x1": round(x1 / w, 4), "bbox_y1": round(y1 / h, 4),
+    })
     contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
                                    cv2.CHAIN_APPROX_NONE)
     if contours:
@@ -77,8 +92,8 @@ def mask_metrics(mask: np.ndarray) -> dict:
         if hull_area > 0:
             metrics["solidity"] = round(contour_area / hull_area, 4)
     cy, cx = float(ys.mean()), float(xs.mean())
-    metrics["centroid_offset"] = {
-        "dx": round(cx / w - 0.5, 4), "dy": round(cy / h - 0.5, 4)}
+    metrics["centroid_dx"] = round(cx / w - 0.5, 4)
+    metrics["centroid_dy"] = round(cy / h - 0.5, 4)
     return metrics
 
 

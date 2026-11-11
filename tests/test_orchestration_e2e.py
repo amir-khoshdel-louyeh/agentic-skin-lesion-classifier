@@ -91,6 +91,13 @@ def test_run_round_is_hermetic_and_rejects_unreceipted_claims(
         orchestrator, "run_abcde",
         lambda _image: {"risk_band": "low", "score": 0.0},
     )
+    # Support segmentation would load MedSAM in a hermetic test.
+    monkeypatch.setattr(
+        orchestrator, "run_segmentation",
+        lambda _image: {"available": False, "iou": None, "metrics": {},
+                        "flags": ["tool_failed"], "mask_path": "",
+                        "error": "not run in test"},
+    )
     monkeypatch.setattr(
         orchestrator, "run_critic", lambda *_args, **_kwargs: (False, [])
     )

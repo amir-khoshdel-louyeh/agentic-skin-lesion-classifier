@@ -29,6 +29,48 @@ def _reject_constant(value: str):
     raise ValueError(f"non-finite JSON number: {value}")
 
 
+def classify_tool_failure(message: str) -> str:
+    """Map a tool's own error text to a stable reason code.
+
+    Codes exist so a rejected tool is actionable: a VRAM guard failure is
+    transient (unload, retry) while missing weights are not.
+    """
+    text = (message or "").lower()
+    if "vram guard" in text or "out of memory" in text or "cuda oom" in text:
+        return "vram"
+    if "weights missing" in text:
+        return "weights_missing"
+    if "timed out" in text or "timeout" in text:
+        return "timeout"
+    if "image not found" in text:
+        return "image_missing"
+    return "tool_error"
+
+
+def tool_failure_detail(stdout: str, stderr: str) -> tuple[str, str]:
+    """(code, message) from a failed tool run.
+
+    Tools report failures as `{"status": "error", "message": ...}` on
+    STDOUT with exit 1 (`tools/isic_common.py:fail`). Reading only stderr
+    discards exactly the actionable sentence.
+    """
+    import json
+
+    message = ""
+    try:
+        payload = json.loads(stdout or "")
+    except (TypeError, ValueError):
+        payload = None
+    if isinstance(payload, dict):
+        raw = payload.get("message")
+        if isinstance(raw, str) and raw.strip():
+            message = raw.strip()
+    if not message and stderr and stderr.strip():
+        message = stderr.strip()[-300:]
+    message = message[:300] or "no tool output"
+    return classify_tool_failure(message), message
+
+
 def parse_tool_json(raw: str) -> ToolResult:
     """Parse and validate a tool payload without permissive coercion."""
     if not isinstance(raw, str):

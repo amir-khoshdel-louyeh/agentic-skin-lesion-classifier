@@ -37,9 +37,10 @@ from control.quality import (QUALITY_TOOLKIT, gate_cite, quality_binds,
                              quality_line, resolve_cleaned_image,
                              run_quality)
 from control.observability import append_event, event, new_run_id
-from control.router import run_abcde
+from control.router import format_segmentation_line, run_abcde, run_segmentation
 from control.schemas import VerdictEnvelope
-from control.tooljson import parse_tool_json
+from control.tooljson import (classify_tool_failure, parse_tool_json,
+                              tool_failure_detail)
 from skin_agent import last_backend
 
 
@@ -69,51 +70,6 @@ FAILURE_CODES = (
     "unreadable_image", "exec_failed", "timeout", "tool_error", "vram",
     "weights_missing", "invalid_json", "no_evidence",
 )
-
-
-def classify_tool_failure(message: str) -> str:
-    """Map a tool's own error text to a stable reason code.
-
-    Codes exist so a rejected tool is actionable: a VRAM guard failure is
-    transient (unload, retry) while missing weights are not, and the Brain
-    used to see neither, only `tool_failed`.
-    """
-    text = (message or "").lower()
-    if "vram guard" in text or "out of memory" in text or "cuda oom" in text:
-        return "vram"
-    if "weights missing" in text:
-        return "weights_missing"
-    if "timed out" in text or "timeout" in text:
-        return "timeout"
-    if "image not found" in text:
-        return "image_missing"
-    return "tool_error"
-
-
-def tool_failure_detail(stdout: str, stderr: str) -> tuple[str, str]:
-    """(code, message) from a failed tool run.
-
-    Tools report failures as `{"status": "error", "message": ...}` on
-    STDOUT with exit 1 (`tools/isic_common.py:fail`). Reading only stderr
-    discarded exactly the actionable sentence and left the round with
-    `re-execution exit 1:` plus torch warning noise, so VRAM guards and
-    missing checkpoints were invisible in every stored report.
-    """
-    import json as _json
-
-    message = ""
-    try:
-        payload = _json.loads(stdout or "")
-    except (TypeError, ValueError):
-        payload = None
-    if isinstance(payload, dict):
-        raw = payload.get("message")
-        if isinstance(raw, str) and raw.strip():
-            message = raw.strip()
-    if not message and stderr and stderr.strip():
-        message = stderr.strip()[-300:]
-    message = message[:300] or "no tool output"
-    return classify_tool_failure(message), message
 
 
 def load_record(prompt_file: Path, index: int) -> dict:
@@ -575,6 +531,16 @@ def run_round(
     # Reproducibility: hash the exact bytes the receipts were executed
     # against, plus the backend that produced the LLM voices. Without this
     # two runs of the same case are indistinguishable after the fact.
+    # Support evidence the sessions cannot otherwise reach: MedSAM
+    # boundary metrics on the ACTIVE image. Control runs it once; a
+    # failure is recorded as unavailable, never as a missing section.
+    _t0 = _time.perf_counter()
+    segmentation = run_segmentation(
+        str(active_record.get("image_path")))
+    timings["segmentation_s"] = round(_time.perf_counter() - _t0, 2)
+    _observe("segmentation", duration_s=timings["segmentation_s"],
+             available=bool(segmentation.get("available")),
+             flags=len(segmentation.get("flags") or []))
     # Machine-measured evidence about the ACTIVE image, handed to every
     # session. It used to be computed and then hidden from the only roles
     # that cannot see the image (ABCDE reached the critic only).
@@ -584,6 +550,7 @@ def run_round(
         + ", quality_gate flags=" + json.dumps(active_gate.get("flags") or [])
         + ", quality metrics=" + json.dumps(
             active_gate.get("metrics") or {}, sort_keys=True)
+        + "; " + format_segmentation_line(segmentation)
     )
     provenance = {
         "image_sha256": file_sha256(active_record.get("image_path")),
@@ -836,6 +803,14 @@ def run_round(
         "guard": {"passed": guard["passed"], "flags": guard["flags"]},
         "abcde": {"risk_band": abcde["risk_band"],
                   "score": abcde["score"]},
+        "segmentation": {
+            "available": bool(segmentation.get("available")),
+            "iou": segmentation.get("iou"),
+            "metrics": segmentation.get("metrics") or {},
+            "flags": segmentation.get("flags") or [],
+            "mask_path": segmentation.get("mask_path") or "",
+            "error": segmentation.get("error") or "",
+        },
         "preprocess": preprocess_info or {},
         "critic": {"sustained": critic_sustained,
                    "reasons": critic_reasons},

@@ -48,7 +48,13 @@ class ToolResult(BaseModel):
         default=None, ge=0, le=MAX_CLASS_INDEX)
     uncertainty_flags: list[StrictStr] = Field(default_factory=list)
     quality_pass: StrictBool | None = None
-    metrics: dict[str, StrictInt | StrictFloat] | None = None
+    # Flat numeric/bool metrics only. Nested structures (a bbox dict, a
+    # centroid offset) made segmentation output unparseable, so tools
+    # flatten them into `bbox_x0`, `centroid_dx`, ...
+    metrics: dict[str, StrictInt | StrictFloat | StrictBool] | None = None
+    # Support tools (segmentation) publish boundary evidence, never a vote.
+    mask_iou_score: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
+    mask_path: StrictStr | None = None
     risk_band: StrictStr | None = None
     abcde_score: StrictFloat | None = None
     hair_pixels_inpainted: StrictInt | None = Field(default=None, ge=0)
