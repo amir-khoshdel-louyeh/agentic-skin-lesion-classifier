@@ -200,6 +200,18 @@ Each round writes `report/events.jsonl`: one JSON object per stage with `schema_
 
 The checkpoint-backed receipt integration test executes the local triage checkpoint; the agent-side guard tests use fake CLI/HTTP backends and do not start Ollama or OpenClaw.
 
+### End-to-end run checker
+
+`tools/verify_e2e_run.py` audits a finished sweep written by `tools/run_isic2019_e2e.py`: report structure and research-use footer, receipt ids and durations, a failure code on every `tool_failed` row, cached rows proving an earlier identical execution, the execution counters, audit receipt hashes plus ABCDE/segmentation evidence, and populated case-detail classes.
+
+```bash
+.venv/bin/python tools/run_isic2019_e2e.py --selection random --seed 20261201 --limit 4
+.venv/bin/python tools/verify_e2e_run.py --state report/isic2019_challenge_test_e2e.jsonl \
+  --min-cases 4 --require-cache --require-segmentation
+```
+
+Drop `--limit` to resume the same selection over the rest of the set; drop `--require-segmentation` on a host that cannot hold MedSAM. The checker exits non-zero on any failed invariant.
+
 ### Reproducible artefacts and dependencies
 
 `artifacts/manifest.json` is a timestamp-free SHA-256 manifest of every calibration file and every present file under `models/`. Every round enforces it before any inference: tampered or missing calibration fails the round, and missing model files are warnings by default. Pass `--strict-models` to `main.py` (or use the verifier below) to make missing model files fatal:
