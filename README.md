@@ -202,7 +202,7 @@ The checkpoint-backed receipt integration test executes the local triage checkpo
 
 ### End-to-end run checker
 
-`tools/verify_e2e_run.py` audits a finished sweep written by `tools/run_isic2019_e2e.py`: report structure and research-use footer, receipt ids and durations, a failure code on every `tool_failed` row, cached rows proving an earlier identical execution, the execution counters, audit receipt hashes plus ABCDE/segmentation evidence, and populated case-detail classes.
+`tools/verify_e2e_run.py` audits a finished sweep written by `tools/run_isic2019_e2e.py`: report structure and research-use footer, receipt ids and durations, a failure code on every `tool_failed` row, cached rows proving an earlier identical execution, the execution counters, audit receipt hashes plus ABCDE/segmentation evidence, and populated case-detail classes. Its summary prints per-class recall and a truth × output confusion matrix alongside the decision counts, cached rows and failure codes.
 
 ```bash
 # balanced sweep: 16 cases, two from each of the eight ISIC classes

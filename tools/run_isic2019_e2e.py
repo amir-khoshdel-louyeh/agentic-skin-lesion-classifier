@@ -536,7 +536,7 @@ def confusion_summary(state_path: Path) -> dict:
     case_details: list[dict[str, object]] = []
     for entry in results.values():
         truth = entry.get("truth")
-        classes = _entry_classes(entry)
+        classes = entry_classes(entry)
         if truth == "UNK":
             unk_count += 1
             case_details.append({
@@ -805,7 +805,7 @@ def parse_reported_classes(report_text: str,
     }
 
 
-def _entry_classes(entry: dict) -> dict[str, object]:
+def entry_classes(entry: dict) -> dict[str, object]:
     """Journal class fields, backfilled from the stored report.
 
     The journal is append-only, so rows written before a parser fix keep

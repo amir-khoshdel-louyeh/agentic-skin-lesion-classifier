@@ -24,6 +24,10 @@ Optional strictness:
   --require-cache           fail unless at least one row was cached
   --require-segmentation    fail unless segmentation was available
 
+The summary also prints per-class recall (reported class == ground truth)
+and a truth x output confusion matrix, taking the reported class from the
+same derivation the case-details CSV uses.
+
 Exit code 0 only when every check passes; 1 otherwise (2 on bad input).
 """
 
@@ -37,6 +41,8 @@ import statistics
 import sys
 from collections import Counter
 from pathlib import Path
+
+from control.eval import DX_TO_CLASS
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_STATE = ROOT_DIR / "report" / "isic2019_challenge_test_e2e.jsonl"
@@ -318,6 +324,53 @@ def verify_run(state: Path = DEFAULT_STATE, audit: Path | None = DEFAULT_AUDIT,
               "no cached receipt row in the run")
     _check_csv(state, done, results, failures)
 
+    # Per-class recall and a truth x output confusion matrix. The output
+    # label follows the referee: a benign round reports its majority class,
+    # a suspicious/inconclusive round reports that decision. The class is
+    # the same value the case-details CSV carries, via the runner's own
+    # derivation, so the verifier and the CSV cannot disagree.
+    from tools.run_isic2019_e2e import entry_classes
+
+    class_names = list(DX_TO_CLASS.values())
+    outputs = [*class_names, "suspicious", "inconclusive"]
+    matrix = {truth: {output: 0 for output in outputs}
+              for truth in class_names}
+    hits: Counter = Counter()
+    per_class: Counter = Counter()
+    for entry in done:
+        stem = entry.get("stem")
+        truth = entry.get("truth")
+        if truth not in class_names:
+            warnings.append(
+                f"{stem}: truth {truth!r} is outside the eight-class taxonomy "
+                "and is excluded from recall/confusion")
+            continue
+        classes = entry_classes(entry)
+        predicted = classes.get("predicted_class")
+        decision = entry.get("decision")
+        if decision == "benign":
+            if predicted not in class_names:
+                failures.append(
+                    f"{stem}: benign decision without a valid class")
+                continue
+            output = str(predicted)
+        elif decision in ("suspicious", "inconclusive"):
+            output = str(decision)
+        else:
+            failures.append(
+                f"{stem}: decision {decision!r} is not classifiable")
+            continue
+        matrix[truth][output] += 1
+        per_class[truth] += 1
+        hits[truth] += int(predicted == truth)
+
+    per_class_recall = {
+        cls: {"hits": hits[cls], "n": per_class[cls],
+              "recall": (round(hits[cls] / per_class[cls], 4)
+                         if per_class[cls] else None)}
+        for cls in class_names
+    }
+    total = sum(per_class.values())
     gaps = sorted(b - a for a, b in zip(durations, durations[1:])
                   if 0 < b - a < 3600)
     stats = {
@@ -329,10 +382,51 @@ def verify_run(state: Path = DEFAULT_STATE, audit: Path | None = DEFAULT_AUDIT,
         "decisions": dict(decisions),
         "median_case_seconds": (round(statistics.median(gaps), 1)
                                 if gaps else None),
+        "per_class_recall": per_class_recall,
+        "reported_class_accuracy": (round(sum(hits.values()) / total, 4)
+                                    if total else None),
     }
     return {"ok": not failures, "results": results,
             "failures": failures, "warnings": warnings, "stats": stats,
+            "confusion": {"rows": class_names, "columns": outputs,
+                          "counts": matrix},
             "error": None}
+
+
+def _print_analysis(result: dict) -> None:
+    """Human-readable per-class recall and confusion tables."""
+    stats = result.get("stats") or {}
+    recall = stats.get("per_class_recall") or {}
+    if recall:
+        print()
+        print("Per-class recall (reported class == ground truth):")
+        for cls in DX_TO_CLASS.values():
+            row = recall.get(cls) or {}
+            count = row.get("n") or 0
+            if not count:
+                print(f"  {cls:24s} {'-':>7s} {'n/a':>6s}")
+                continue
+            print(f"  {cls:24s} {row.get('hits', 0):3d}/{count:<3d} "
+                  f"{row.get('recall', 0.0):6.3f}")
+        accuracy = stats.get("reported_class_accuracy")
+        if accuracy is not None:
+            print(f"  {'reported-class accuracy':24s} {'':>7s} "
+                  f"{accuracy:6.3f}")
+
+    confusion = result.get("confusion") or {}
+    if not confusion:
+        return
+    codes = {name: code for code, name in DX_TO_CLASS.items()}
+    codes.update({"suspicious": "SUSP", "inconclusive": "INC"})
+    columns = confusion["columns"]
+    print()
+    print("Confusion (truth / output):")
+    print("  " + f"{'':14s}" + "".join(
+        f"{codes.get(col, col[:4]):>6s}" for col in columns))
+    for truth in confusion["rows"]:
+        counts = confusion["counts"][truth]
+        print("  " + f"{codes.get(truth, truth[:14]):<14s}" + "".join(
+            f"{counts[col]:>6d}" for col in columns))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -358,6 +452,7 @@ def main(argv: list[str] | None = None) -> int:
               + (f" — {detail}" if detail and not ok else ""))
     for warning in result["warnings"]:
         print("WARN " + warning)
+    _print_analysis(result)
     print()
     print("Stats: " + json.dumps(result["stats"], sort_keys=True))
     if result["ok"]:

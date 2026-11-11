@@ -4,7 +4,7 @@ import csv
 import json
 from pathlib import Path
 
-from tools.verify_e2e_run import verify_run
+from tools.verify_e2e_run import main, verify_run
 
 RID = "a" * 64
 OTHER_RID = "c" * 64
@@ -99,6 +99,63 @@ def _fixture(tmp_path: Path, *, cached_ms: str = "0",
     return state, audit
 
 
+def _multi_fixture(tmp_path: Path, cases: list[dict]) -> tuple[Path, Path]:
+    """One journal/audit/CSV covering several completed cases."""
+    journal = [{"event": "run", "selected_total": len(cases)}]
+    audit_lines: list[str] = []
+    csv_rows: list[list] = []
+    for index, spec in enumerate(cases):
+        name = f"round_{index}_fixture.md"
+        report = REPORT.format(sha=SHA, rid=RID, cached_ms="0",
+                               cached_receipt=RID, failure_code="vram")
+        report = report.replace(
+            "- Decision: **suspicious** — borderline verdict (Melanoma, 0.73)",
+            f"- Decision: **{spec['decision']}** — {spec['reason']}")
+        (tmp_path / name).write_text(report, encoding="utf-8")
+        audit_lines.append(json.dumps({
+            "event": "round",
+            "report": name,
+            "provenance": {"image_sha256": SHA},
+            "receipts": [{"receipt_id": RID, "tool": "ham10000-cnn",
+                          "duration_ms": 2400}],
+            "tool_failures": [{"tool": "isic_vit", "code": "vram",
+                               "message": "VRAM guard"}],
+            "abcde": {"risk_band": "low", "score": 1.0},
+            "segmentation": {"available": True, "iou": 0.9,
+                             "metrics": {"area_fraction": 0.2}, "error": ""},
+            "decision": spec["decision"],
+            "timings": {},
+        }))
+        journal.append({
+            "event": "case_done",
+            "stem": spec["stem"],
+            "truth": spec["truth"],
+            "decision": spec["decision"],
+            "predicted_class": spec["predicted_class"],
+            "likely_class": spec["predicted_class"],
+            "likely_confidence": 0.7,
+            "report": str(tmp_path / name),
+            "tool_votes": [],
+            "completed_at": f"2026-12-01T10:0{index}:00+00:00",
+        })
+        csv_rows.append([spec["stem"], spec["truth"], spec["decision"],
+                         spec["predicted_class"], spec["predicted_class"],
+                         "0.7", ""])
+
+    state = tmp_path / "run.jsonl"
+    state.write_text("\n".join(json.dumps(row) for row in journal) + "\n",
+                     encoding="utf-8")
+    audit = tmp_path / "audit.jsonl"
+    audit.write_text("\n".join(audit_lines) + "\n", encoding="utf-8")
+    with (tmp_path / "run_case_details.csv").open(
+            "w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Case", "Ground truth", "Decision", "Predicted class",
+                         "Likely class", "Likely confidence", "Tool votes"])
+        writer.writerows(csv_rows)
+    return state, audit
+
+
 def _labels(result):
     return {name for name, ok, _ in result["results"] if not ok}
 
@@ -173,6 +230,113 @@ def test_min_cases_and_csv_are_enforced(tmp_path):
     labels = _labels(result)
     assert "min-cases" in labels
     assert any("one-row-per-case" in name for name in labels)
+
+
+def test_per_class_recall_and_confusion(tmp_path):
+    state, audit = _multi_fixture(tmp_path, [
+        {"stem": "ISIC_1", "truth": "Melanoma", "decision": "suspicious",
+         "predicted_class": "Melanoma",
+         "reason": "borderline verdict (Melanoma, 0.7)"},
+        {"stem": "ISIC_2", "truth": "Melanoma", "decision": "benign",
+         "predicted_class": "Melanoma",
+         "reason": "weighted majority: Melanoma (2)"},
+        {"stem": "ISIC_3", "truth": "Squamous cell carcinoma",
+         "decision": "suspicious",
+         "predicted_class": "Basal cell carcinoma",
+         "reason": "borderline verdict (Basal cell carcinoma, 0.6)"},
+    ])
+
+    result = verify_run(state, audit)
+
+    assert result["ok"], result["failures"]
+    recall = result["stats"]["per_class_recall"]
+    assert recall["Melanoma"] == {"hits": 2, "n": 2, "recall": 1.0}
+    assert recall["Squamous cell carcinoma"] == {"hits": 0, "n": 1,
+                                                "recall": 0.0}
+    assert recall["Dermatofibroma"]["recall"] is None
+    assert result["stats"]["reported_class_accuracy"] == round(2 / 3, 4)
+
+    counts = result["confusion"]["counts"]
+    assert counts["Melanoma"]["suspicious"] == 1
+    assert counts["Melanoma"]["Melanoma"] == 1
+    assert counts["Squamous cell carcinoma"]["suspicious"] == 1
+    assert sum(sum(row.values()) for row in counts.values()) == 3
+
+
+def test_unk_truth_is_excluded_with_a_warning(tmp_path):
+    state, audit = _multi_fixture(tmp_path, [
+        {"stem": "ISIC_1", "truth": "Melanoma", "decision": "benign",
+         "predicted_class": "Melanoma",
+         "reason": "weighted majority: Melanoma (2)"},
+        {"stem": "ISIC_UNK", "truth": "UNK", "decision": "suspicious",
+         "predicted_class": "Melanoma",
+         "reason": "borderline verdict (Melanoma, 0.7)"},
+    ])
+
+    result = verify_run(state, audit)
+
+    assert result["ok"], result["failures"]
+    assert any("outside the eight-class taxonomy" in warning
+               for warning in result["warnings"])
+    total = sum(sum(row.values())
+                for row in result["confusion"]["counts"].values())
+    assert total == 1
+
+
+def test_missing_journal_class_is_backfilled_from_the_report(tmp_path):
+    """A null class in the journal is healed from the stored report."""
+    state, audit = _multi_fixture(tmp_path, [
+        {"stem": "ISIC_1", "truth": "Melanoma", "decision": "benign",
+         "predicted_class": None,
+         "reason": "weighted majority: Melanoma (2)"},
+    ])
+    # write_confusion_outputs() applies the same backfill, so the CSV a real
+    # run produces is already populated even when the journal row is not.
+    with (tmp_path / "run_case_details.csv").open(
+            "w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Case", "Ground truth", "Decision", "Predicted class",
+                         "Likely class", "Likely confidence", "Tool votes"])
+        writer.writerow(["ISIC_1", "Melanoma", "benign", "Melanoma",
+                         "Melanoma", "0.7", ""])
+
+    result = verify_run(state, audit)
+
+    assert result["ok"], result["failures"]
+    assert result["confusion"]["counts"]["Melanoma"]["Melanoma"] == 1
+    assert result["stats"]["per_class_recall"]["Melanoma"]["recall"] == 1.0
+
+
+def test_benign_without_any_class_is_rejected(tmp_path):
+    state, _audit = _fixture(tmp_path)
+    rows = [json.loads(line) for line in
+            state.read_text(encoding="utf-8").splitlines()]
+    rows[1].update({"decision": "benign", "predicted_class": None,
+                    "likely_class": None,
+                    "report": str(tmp_path / "missing.md")})
+    state.write_text("\n".join(json.dumps(row) for row in rows) + "\n",
+                     encoding="utf-8")
+
+    result = verify_run(state, tmp_path / "audit.jsonl")
+
+    assert not result["ok"]
+    assert any("benign decision without a valid class" in failure
+               for failure in result["failures"])
+
+
+def test_cli_prints_recall_and_confusion(tmp_path, capsys):
+    state, audit = _multi_fixture(tmp_path, [
+        {"stem": "ISIC_1", "truth": "Melanoma", "decision": "benign",
+         "predicted_class": "Melanoma",
+         "reason": "weighted majority: Melanoma (2)"},
+    ])
+
+    assert main(["--state", str(state), "--audit", str(audit)]) == 0
+
+    printed = capsys.readouterr().out
+    assert "Per-class recall" in printed
+    assert "Confusion (truth / output)" in printed
+    assert "MEL" in printed
 
 
 def test_missing_journal_is_reported_not_raised(tmp_path):
