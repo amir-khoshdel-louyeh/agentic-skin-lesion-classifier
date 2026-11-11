@@ -333,6 +333,46 @@ def run_specialist_briefs(diseases: list[str], history: list[dict],
     return angles, "brain"
 
 
+def session_context_note(verdicts) -> str:
+    """Prompt-safe digest of THIS round's receipts for a new session.
+
+    Sessions are isolated, so without this each one re-ran tools that had
+    already produced a receipt on the same image: 38% of all receipt rows
+    in the stored rounds repeated a tool the same round had already
+    executed. The text is control-authored and cites only re-executed
+    values; failures are listed with their reason code so a session stops
+    retrying a tool that just failed (and the control-side cache can
+    serve it anyway).
+    """
+    items = list(verdicts or [])
+    if not items:
+        return ""
+    best: dict[str, object] = {}
+    failed: dict[str, str] = {}
+    for v in items:
+        tool = session_tools(v.command)
+        if v.failure_code:
+            failed.setdefault(tool, v.failure_code)
+        elif v.ran and v.predicted_class:
+            current = best.get(tool)
+            if current is None or (v.confidence or 0.0) > (
+                    getattr(current, "confidence", None) or 0.0):
+                best[tool] = v
+    lines: list[str] = []
+    if best:
+        lines.append("Already receipted this round (control-side values — "
+                     "reuse them; re-running adds no new evidence):")
+        for tool, v in best.items():
+            lines.append(f"- {tool}: {v.predicted_class} "
+                         f"{v.confidence}")
+    if failed:
+        lines.append("Failed this round (do not retry; control recorded "
+                     "the reason):")
+        for tool, code in failed.items():
+            lines.append(f"- {tool}: FAILED({code})")
+    return "\n".join(lines)
+
+
 def receipt_summary(verdict, n: int, tools: str = "") -> dict:
     """Text-only receipt digest of one re-executed session for the Brain.
 

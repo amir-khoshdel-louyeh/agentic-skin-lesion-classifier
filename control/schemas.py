@@ -100,6 +100,11 @@ class VerdictEnvelope(BaseModel, frozen=True):
     # a reason code the referee and the Brain can act on ("vram" vs
     # "weights_missing") instead of the uninformative `tool_failed` flag.
     failure_code: StrictStr | None = Field(default=None, max_length=40)
+    # True when this row reused an identical execution already receipted
+    # in the same round. The receipt id is unchanged, so a cache hit is
+    # provably the same execution; only the duration (0) and this marker
+    # differ. Display/audit only, never a vote gate.
+    cached: StrictBool = False
     predicted_class: StrictStr | None = None
     confidence: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
     reasoning: StrictStr = ""

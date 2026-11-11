@@ -27,7 +27,7 @@ from control.specialists import (advocate_brief, confine_specialist,
 from control.guard import run_guard
 from control.brain import (MAX_SESSIONS, diagnostic_pool, receipt_summary,
                        run_brain_step, run_specialist_briefs,
-                       session_tools)
+                       session_context_note, session_tools)
 from control.manifest import (cleaned_output_path, load_manifest,
                               render_subset_for_case)
 from control.paths import resolve, startup_path_check
@@ -122,6 +122,63 @@ def load_record(prompt_file: Path, index: int) -> dict:
     return records[index]
 
 
+def _materialize_receipt(receipt: dict, claimed: VerdictEnvelope,
+                         cmd_text: str, *, cached: bool) -> VerdictEnvelope:
+    """Build a success envelope from control-side receipt values.
+
+    `receipt` holds only re-executed values, never agent text, so the same
+    builder serves a fresh execution and a cache hit: numbers, flags and
+    receipt id are identical by construction and only the duration and
+    the `cached` marker differ. Reliability is still judged against THIS
+    claim, so one session's exact quote never covers another's.
+    """
+    actual_cls = receipt["predicted_class"]
+    actual_conf = receipt["confidence"]
+    claimed_conf = claimed.confidence
+    drift = (None if claimed_conf is None or actual_conf is None
+             else abs(float(actual_conf) - float(claimed_conf)))
+    if drift is None:
+        reliability = "omitted"
+    elif drift <= 0.01:
+        reliability = "exact"
+    elif drift <= 0.05:
+        reliability = "rounded"
+    else:
+        reliability = "fabricated"
+    # A class the agent named that the tool did not produce is its own
+    # integrity signal. Display only: agent text never moves the verdict.
+    if claimed.predicted_class and actual_cls \
+            and claimed.predicted_class != actual_cls:
+        reliability = "class_mismatch"
+    flags = list(dict.fromkeys(
+        list(receipt["flags"])
+        + (["disagreement"] if drift is not None and drift > 0.01 else [])))
+    note = (f"{claimed.reasoning} [control: agent said "
+            f"{claimed.predicted_class}/{claimed_conf}; "
+            f"reliability={reliability}"
+            + ("; cached=identical inputs already executed this round"
+               if cached else "")
+            + "]")
+    return VerdictEnvelope(
+        ran=True,
+        command=cmd_text,
+        commands=[cmd_text],
+        exit_code=receipt["exit_code"],
+        receipt_id=receipt["receipt_id"],
+        command_sha256=receipt["command_sha256"],
+        image_sha256=receipt["image_sha256"],
+        stdout_sha256=receipt["stdout_sha256"],
+        tool=receipt["tool"],
+        duration_ms=0 if cached else receipt["duration_ms"],
+        predicted_class=actual_cls,
+        confidence=actual_conf,
+        reasoning=note,
+        uncertainty_flags=flags,
+        agent_flags=list(claimed.uncertainty_flags),
+        cached=cached,
+    )
+
+
 def verify_receipt(
     claimed: VerdictEnvelope,
     record: dict,
@@ -129,6 +186,7 @@ def verify_receipt(
     timeout: int = 300,
     command: str | None = None,
     runner=None,
+    cache: dict | None = None,
 ) -> VerdictEnvelope:
     """Re-execute the claimed command control-side. Self-reported receipts
     are NOT trusted: mismatch => ran=False (no evidence). Only commands
@@ -204,6 +262,16 @@ def verify_receipt(
     if not image_sha:
         return rejected("image unreadable for receipt",
                         code="unreadable_image")
+    # Per-round reuse: the exact executed command + image bytes + entropy
+    # gate fully determine the tool's output, and the receipt id is a hash
+    # of those same inputs, so a hit is provably the same execution rather
+    # than a shortcut. 38% of stored receipt rows were a tool re-run on an
+    # image it had already been run on in the same round.
+    cache_key = "\0".join((executed, image_sha,
+                           os.environ.get(ENTROPY_ENV, "")))
+    if cache is not None and cache_key in cache:
+        return _materialize_receipt(cache[cache_key], claimed, cmd_text,
+                                    cached=True)
     started = _time.perf_counter()
     try:
         proc = execute(
@@ -243,63 +311,28 @@ def verify_receipt(
     receipt_id = _text_sha256("\0".join((
         tool.name, executed, image_sha, stdout_sha, str(proc.returncode)
     )))
-    # (No class-mismatch branch: the single-writer return below always
-    # carries the tool's own class; the agent's claim is only noted.)
-    actual_conf = actual.confidence_score
-    # Single-writer principle: numbers come ONLY from re-execution, never
-    # from agent text. The agent's numbers are kept as a reliability
-    # signal (exact/rounded/fabricated), but the verdict always carries
-    # the tool's own values — there is nothing left to fabricate.
-    claimed_conf = claimed.confidence
-    drift = (None if claimed_conf is None or actual_conf is None
-             else abs(float(actual_conf) - float(claimed_conf)))
-    if drift is None:
-        reliability = "omitted"
-    elif drift <= 0.01:
-        reliability = "exact"
-    elif drift <= 0.05:
-        reliability = "rounded"
-    else:
-        reliability = "fabricated"
-    # A class the agent named that the tool did not produce is its own
-    # integrity signal (the old code had no class-mismatch branch at all).
-    # Display only: agent text still never moves the verdict.
-    actual_cls = actual.disease_name
-    if claimed.predicted_class and actual_cls \
-            and claimed.predicted_class != actual_cls:
-        reliability = "class_mismatch"
     # Flags come from the TOOL's own JSON (entropy gate, quality gate),
-    # never from agent prose. An agent-declared "borderline" is kept in
-    # agent_flags as an advisory signal only: it used to flow straight into
-    # the referee, which let a session invent a referral.
+    # never from agent prose.
     tool_flags = [
         f for f in actual.uncertainty_flags
         if f in ("borderline", "no_evidence", "tool_failed", "disagreement")
     ]
-    flags = list(dict.fromkeys(
-        tool_flags
-        + (["disagreement"] if drift is not None and drift > 0.01 else [])))
-    note = (f"{claimed.reasoning} [control: agent said "
-            f"{claimed.predicted_class}/{claimed_conf}; "
-            f"reliability={reliability}]")
-    return VerdictEnvelope(
-        ran=True,
-        command=cmd_text,
-        commands=[cmd_text],
-        exit_code=proc.returncode,
-        receipt_id=receipt_id,
-        command_sha256=command_sha,
-        image_sha256=image_sha,
-        stdout_sha256=stdout_sha,
-        tool=tool.name,
-        duration_ms=duration_ms,
-        predicted_class=actual_cls,
-        confidence=(None if actual_conf is None
-                    else float(actual_conf)),
-        reasoning=note,
-        uncertainty_flags=flags,
-        agent_flags=list(claimed.uncertainty_flags),
-    )
+    receipt = {
+        "tool": tool.name,
+        "predicted_class": actual.disease_name,
+        "confidence": (None if actual.confidence_score is None
+                       else float(actual.confidence_score)),
+        "flags": tool_flags,
+        "receipt_id": receipt_id,
+        "command_sha256": command_sha,
+        "image_sha256": image_sha,
+        "stdout_sha256": stdout_sha,
+        "exit_code": proc.returncode,
+        "duration_ms": duration_ms,
+    }
+    if cache is not None:
+        cache[cache_key] = receipt
+    return _materialize_receipt(receipt, claimed, cmd_text, cached=False)
 
 
 def verify_receipts(
@@ -308,6 +341,7 @@ def verify_receipts(
     manifest,  # control.manifest.Manifest
     timeout: int = 300,
     runner=None,
+    cache: dict | None = None,
 ) -> list[VerdictEnvelope]:
     """Receipt EVERY command a session claims, one envelope per tool.
 
@@ -324,14 +358,16 @@ def verify_receipts(
     seen: set[str] = set()
     for cmd in claimed.command_list():
         verdict = verify_receipt(claimed, record, manifest,
-                                 timeout=timeout, command=cmd, runner=runner)
+                                 timeout=timeout, command=cmd, runner=runner,
+                                 cache=cache)
         tool = receipt_tool(cmd)
         if tool in seen:
             continue
         seen.add(tool)
         out.append(verdict)
     return out or [verify_receipt(claimed, record, manifest,
-                                  timeout=timeout, runner=runner)]
+                                  timeout=timeout, runner=runner,
+                                  cache=cache)]
 
 
 def run_ensemble_verdict(record: dict, timeout: int = 600,
@@ -525,8 +561,16 @@ def run_round(
     # Pre-rendered EXACT lines for the ACTIVE image (real path + metadata
     # already filled in): sessions copy-paste them, so command-form
     # transcription errors cannot happen.
-    diag_manifest_text = render_subset_for_case(
-        manifest, tuple(pool_names), active_record)
+    def diag_manifest_text() -> str:
+        """Toolkit lines + what this round has already receipted.
+
+        Rebuilt per session so the digest reflects the receipts earned so
+        far; the command lines themselves never change (same active image
+        and metadata), so a reused receipt is provably the same execution.
+        """
+        return render_subset_for_case(
+            manifest, tuple(pool_names), active_record,
+            already=session_context_note(verdicts))
     # Reproducibility: hash the exact bytes the receipts were executed
     # against, plus the backend that produced the LLM voices. Without this
     # two runs of the same case are indistinguishable after the fact.
@@ -538,6 +582,10 @@ def run_round(
         "run_id": run_id,
     }
     verdicts: list = []
+    # Per-round receipt cache (keyed by exact executed command + image
+    # bytes + entropy gate) so a repeated tool is served from control's
+    # own execution instead of loading the same weights again.
+    receipt_cache: dict = {}
     steers: list[dict] = []
     sessions_log: list[dict] = []
     brain_history: list[dict] = []
@@ -561,9 +609,10 @@ def run_round(
                  suggested=len(order.get("suggested_subset", [])))
         _session_t0 = _time.perf_counter()
         verified_list = run_session(
-            dict(active_record), diag_manifest_text,
+            dict(active_record), diag_manifest_text(),
             lambda c: verify_receipts(c, active_record, manifest,
-                                     runner=receipt_runner),
+                                     runner=receipt_runner,
+                                     cache=receipt_cache),
             agent_id=agent_id, quality_text=quality_text,
             steer=order["steer"], hint=order["suggested_subset"])
         session_s = round(_time.perf_counter() - _session_t0, 3)
@@ -607,6 +656,7 @@ def run_round(
                  "exit_code": v.exit_code,
                  "duration_ms": v.duration_ms,
                  "failure_code": v.failure_code,
+                 "cached": v.cached,
                  "command_sha256": v.command_sha256,
                  "image_sha256": v.image_sha256,
                  "stdout_sha256": v.stdout_sha256}
@@ -680,9 +730,10 @@ def run_round(
         confined = [
             confine_specialist(v, disease, diseases)
             for v in run_session(
-                record_with_role, diag_manifest_text,
+                record_with_role, diag_manifest_text(),
                 lambda c: verify_receipts(c, active_record, manifest,
-                                     runner=receipt_runner),
+                                     runner=receipt_runner,
+                                     cache=receipt_cache),
                 agent_id=agent_id, quality_text=quality_text)
         ]
         specialist_verdicts.extend(confined)

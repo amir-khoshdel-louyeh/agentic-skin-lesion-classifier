@@ -99,7 +99,7 @@ def cleaned_output_path(record: dict) -> str:
 
 
 def render_subset_for_case(manifest: Manifest, names: tuple[str, ...],
-                           record: dict) -> str:
+                           record: dict, already: str = "") -> str:
     """Pre-rendered EXACT command lines for one case.
 
     Every line is complete and runnable as written: the real image path
@@ -124,6 +124,8 @@ def render_subset_for_case(manifest: Manifest, names: tuple[str, ...],
     lines = ["Choose 1..n of these EXACT lines and run each EXACTLY as",
              "written (copy-paste the whole line).",
              COMMAND_FORM_RULE, ""]
+    if already:
+        lines += [already, ""]
     for tool in manifest.tools:
         if tool.status != "ready" or tool.name not in wanted:
             continue

@@ -181,6 +181,89 @@ def test_successful_receipt_carries_no_failure_code(harness):
     assert result.failure_code is None
 
 
+def test_repeat_execution_is_served_from_the_round_cache(harness):
+    """Same tool + image in one round executes once, receipts twice."""
+    record, manifest, command = harness
+    calls = []
+
+    def runner(cmd, **kwargs):
+        calls.append(cmd)
+        return Proc(stdout=json.dumps({
+            "status": "success",
+            "disease_name": "Melanoma",
+            "confidence_score": 0.9,
+        }))
+
+    cache = {}
+    first = orchestrator.verify_receipt(
+        claim(command, "Melanoma", 0.9), record, manifest,
+        runner=runner, cache=cache,
+    )
+    second = orchestrator.verify_receipt(
+        claim(command), record, manifest, runner=runner, cache=cache,
+    )
+
+    assert len(calls) == 1
+    assert first.cached is False
+    assert second.cached is True
+    assert second.receipt_id == first.receipt_id
+    assert second.duration_ms == 0
+    assert second.predicted_class == "Melanoma"
+    assert "cached=identical inputs" in second.reasoning
+
+
+def test_cache_key_includes_the_execution_not_just_the_tool(harness):
+    record, manifest, command = harness
+    calls = []
+
+    def runner(cmd, **kwargs):
+        calls.append(cmd)
+        return Proc(stdout=json.dumps({
+            "status": "success",
+            "disease_name": "Melanoma",
+            "confidence_score": 0.9,
+        }))
+
+    cache = {}
+    orchestrator.verify_receipt(claim(command), record, manifest,
+                                runner=runner, cache=cache)
+    # A different executed command (metadata flag) is a different run.
+    orchestrator.verify_receipt(
+        claim(f"{command} --metadata '{{}}'"), record, manifest,
+        runner=runner, cache=cache,
+    )
+
+    assert len(calls) == 2
+
+
+def test_session_note_lists_receipts_and_failures(harness):
+    """A new session is told what the round already has and what died."""
+    from control.brain import session_context_note
+
+    record, manifest, command = harness
+    ok = orchestrator.verify_receipt(
+        claim(command, "Melanoma", 0.9), record, manifest,
+        runner=lambda *args, **kwargs: Proc(stdout=json.dumps({
+            "status": "success",
+            "disease_name": "Melanoma",
+            "confidence_score": 0.9,
+        })),
+    )
+    failed = VerdictEnvelope(
+        ran=False,
+        command="python tools/isic_vit.py --image x",
+        reasoning="Receipt rejected: re-execution exit 1: VRAM guard",
+        uncertainty_flags=["tool_failed"],
+        failure_code="vram",
+    )
+
+    note = session_context_note([ok, failed])
+
+    assert "Already receipted this round" in note
+    assert "ham10000_cnn: Melanoma 0.9" in note
+    assert "isic_vit: FAILED(vram)" in note
+
+
 def test_failure_code_is_printed_in_part_a(harness, tmp_path):
     """A rejected tool is visible in the report, not only as a flag."""
     from control.decide import build_report
