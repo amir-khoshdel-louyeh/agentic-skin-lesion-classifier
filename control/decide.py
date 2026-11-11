@@ -275,6 +275,12 @@ def build_report(
     if len(tools_seen) > len(set(tools_seen)):
         lines += ["", "- Note: repeated rows come from the same tool and add "
                   "no independent evidence; the referee counts each tool once."]
+    cached = sum(1 for v in verdicts if v.cached)
+    failed = sum(1 for v in verdicts if v.failure_code)
+    lines += ["", f"- Tool executions: {len(verdicts)} row(s) — "
+                  f"{len(verdicts) - cached - failed} executed, "
+                  f"{cached} cached from an identical earlier execution, "
+                  f"{failed} failed/rejected."]
     # A rejected tool used to leave no trace beyond a `tool_failed` flag,
     # so the reason controlled whether the round could have had more
     # evidence was lost. It is now printed in Part A, machine-authored.

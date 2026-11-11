@@ -44,6 +44,7 @@ def build_agent_prompt(
     quality_text: str = "",
     steer: str = "",
     hint: tuple | list = (),
+    case_evidence: str = "",
 ) -> str:
     role_prompt = load_role(role)
     metadata = json.dumps(record.get("metadata", {}), ensure_ascii=False)
@@ -51,6 +52,15 @@ def build_agent_prompt(
     extra_section = f"\nRole assignment: {extra}\n" if extra else ""
     quality_section = (f"\nQuality Agent (chain step 1): {quality_text}\n"
                        if quality_text else "")
+    # Deterministic evidence about the image in use that control already
+    # produced (guard metrics, ABCDE structure). Sessions cannot see the
+    # image, so this is their only non-model view of it — and it is
+    # machine-authored, so citing it can never inject a number.
+    evidence_section = (
+        f"\nControl-side evidence about the active image (read-only, "
+        f"machine-measured, never a diagnosis): {case_evidence}\n"
+        if case_evidence else ""
+    )
     command_form = (
         "\nCommand form (no exceptions):\n"
         "- Every command MUST start with the word `python`.\n"
@@ -90,7 +100,7 @@ def build_agent_prompt(
         if steer else ""
     )
     return (
-        f"{role_prompt}\n{extra_section}{quality_section}\n"
+        f"{role_prompt}\n{extra_section}{quality_section}{evidence_section}\n"
         f"Case image: {record.get('image_path')}\n"
         f"Case metadata: {metadata}\n"
         f"Available tools (FULL pool, free choice):\n{manifest_text}\n"
@@ -115,11 +125,13 @@ def run_agent(
     quality_text: str = "",
     steer: str = "",
     hint: tuple | list = (),
+    case_evidence: str = "",
 ) -> VerdictEnvelope:
     session = f"agent-{uuid.uuid4().hex}"
     prompt = build_agent_prompt(record, manifest_text,
                                 quality_text=quality_text,
-                                steer=steer, hint=hint)
+                                steer=steer, hint=hint,
+                                case_evidence=case_evidence)
     try:
         raw = extract_text(run_openclaw_cli(prompt, agent_id=agent_id))
         _release_llm()
@@ -189,6 +201,7 @@ def run_session(
     quality_text: str = "",
     steer: str = "",
     hint: tuple | list = (),
+    case_evidence: str = "",
 ) -> list[VerdictEnvelope]:
     """Claim → verify → one targeted repair on receipt rejection.
 
@@ -201,7 +214,8 @@ def run_session(
     Never raises: verification errors become no-evidence.
     """
     claimed = run_agent(record, manifest_text, agent_id=agent_id,
-                        quality_text=quality_text, steer=steer, hint=hint)
+                        quality_text=quality_text, steer=steer, hint=hint,
+                        case_evidence=case_evidence)
     try:
         verified = _as_verdicts(verify(claimed))
     except Exception as exc:  # noqa: BLE001 - referee must not crash

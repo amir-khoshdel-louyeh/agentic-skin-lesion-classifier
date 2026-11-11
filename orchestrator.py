@@ -5,6 +5,7 @@ one-way escalation, Markdown report + JSONL audit. No diagnostic tools
 here — control only.
 """
 
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -574,6 +575,16 @@ def run_round(
     # Reproducibility: hash the exact bytes the receipts were executed
     # against, plus the backend that produced the LLM voices. Without this
     # two runs of the same case are indistinguishable after the fact.
+    # Machine-measured evidence about the ACTIVE image, handed to every
+    # session. It used to be computed and then hidden from the only roles
+    # that cannot see the image (ABCDE reached the critic only).
+    case_evidence = (
+        "abcde risk_band=" + str(abcde.get("risk_band") or "unknown")
+        + ", abcde_score=" + str(abcde.get("score"))
+        + ", quality_gate flags=" + json.dumps(active_gate.get("flags") or [])
+        + ", quality metrics=" + json.dumps(
+            active_gate.get("metrics") or {}, sort_keys=True)
+    )
     provenance = {
         "image_sha256": file_sha256(active_record.get("image_path")),
         "original_image_sha256": file_sha256(record.get("image_path")),
@@ -614,7 +625,8 @@ def run_round(
                                      runner=receipt_runner,
                                      cache=receipt_cache),
             agent_id=agent_id, quality_text=quality_text,
-            steer=order["steer"], hint=order["suggested_subset"])
+            steer=order["steer"], hint=order["suggested_subset"],
+            case_evidence=case_evidence)
         session_s = round(_time.perf_counter() - _session_t0, 3)
         llm_sessions += 1
         verdicts.extend(verified_list)
@@ -734,7 +746,8 @@ def run_round(
                 lambda c: verify_receipts(c, active_record, manifest,
                                      runner=receipt_runner,
                                      cache=receipt_cache),
-                agent_id=agent_id, quality_text=quality_text)
+                agent_id=agent_id, quality_text=quality_text,
+                case_evidence=case_evidence)
         ]
         specialist_verdicts.extend(confined)
         _emit("specialist", {"disease": disease,

@@ -88,6 +88,13 @@ def test_diagnostic_checks():
           and "abcde_analyzer" not in prompt)
     check("prompt-isolates-sessions", "invisible to you" in prompt
           or "THIS session only" in prompt)
+    evidence_prompt = build_agent_prompt(
+        record, diag_text, case_evidence="abcde risk_band=high")
+    check("prompt-has-case-evidence",
+          "Control-side evidence about the active image" in evidence_prompt
+          and "abcde risk_band=high" in evidence_prompt)
+    check("prompt-evidence-optional",
+          "Control-side evidence about the active image" not in prompt)
 
     # 3b. Command form is foolproof: MUST start with python, skill names
     # banned, full example shown — in pool text, session prompt, envelope
