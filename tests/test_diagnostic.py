@@ -150,6 +150,8 @@ def test_diagnostic_checks():
     try:
         out = run_agent(record, diag_text)
         check("double-failure-no-evidence", out.ran is False, str(out))
+        check("double-failure-names-its-cause",
+              out.failure_code == "bad_agent_output", str(out))
     except Exception as exc:  # noqa: BLE001
         check("double-failure-no-evidence", False, f"raised: {exc}")
     finally:

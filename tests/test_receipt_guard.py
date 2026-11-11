@@ -291,6 +291,35 @@ def test_failure_code_is_printed_in_part_a(harness, tmp_path):
     assert "Part B" not in report
 
 
+def test_tool_failed_always_carries_a_failure_code():
+    """Every constructor path yields a coded row, never a bare flag.
+
+    Rows reach the report from the referee, from agent-declared no-runs
+    and from rejected agent output. An uncoded one printed `—`, so the
+    reader could not act on it; the schema now names a code.
+    """
+    uncoded = VerdictEnvelope(
+        ran=False,
+        command="python tools/isic_vit.py --image x",
+        uncertainty_flags=["tool_failed"],
+    )
+    explicit = VerdictEnvelope(
+        ran=False,
+        command="python tools/isic_vit.py --image x",
+        uncertainty_flags=["tool_failed"],
+        failure_code="vram",
+    )
+    other_flag = VerdictEnvelope(
+        ran=False,
+        command="python tools/isic_vit.py --image x",
+        uncertainty_flags=["no_evidence"],
+    )
+
+    assert uncoded.failure_code == "no_evidence"
+    assert explicit.failure_code == "vram"
+    assert other_flag.failure_code is None
+
+
 def test_image_mismatch_is_rejected_before_execution(harness):
     record, manifest, _command = harness
     calls = []

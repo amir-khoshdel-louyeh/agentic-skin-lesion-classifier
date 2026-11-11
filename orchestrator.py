@@ -68,7 +68,8 @@ def _text_sha256(text: str) -> str:
 FAILURE_CODES = (
     "bad_command", "image_mismatch", "not_in_pool", "image_missing",
     "unreadable_image", "exec_failed", "timeout", "tool_error", "vram",
-    "weights_missing", "invalid_json", "no_evidence",
+    "weights_missing", "invalid_json", "no_evidence", "bad_agent_output",
+    "agent_error",
 )
 
 

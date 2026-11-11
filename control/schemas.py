@@ -122,6 +122,23 @@ class VerdictEnvelope(BaseModel, frozen=True):
     # invented "borderline" from flipping the referee.
     agent_flags: list[StrictStr] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _failure_always_names_a_code(self):
+        """A `tool_failed` row must carry a reason code.
+
+        Rows are built by several owners (referee rejection, agent-declared
+        no-run, rejected agent output, off-shortlist confinement). When one
+        of them left the code empty the report printed `—` and a reader
+        could not tell VRAM exhaustion from a missing weights file. An
+        unclassified failure therefore defaults to `no_evidence`; owners
+        that know the cause set a more specific code.
+        """
+        if "tool_failed" in self.uncertainty_flags and not self.failure_code:
+            # Frozen model: pydantic's own setattr would raise, and a
+            # validator may not return a replacement instance.
+            object.__setattr__(self, "failure_code", "no_evidence")
+        return self
+
     def command_list(self) -> list[str]:
         """Distinct, non-empty commands this session claims to have run."""
         ordered: list[str] = []

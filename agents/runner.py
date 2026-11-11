@@ -141,6 +141,7 @@ def run_agent(
             command="(orchestration failed)",
             reasoning=f"OpenClaw call failed: {exc}",
             uncertainty_flags=["tool_failed"],
+            failure_code="agent_error",
         )
     try:
         return parse_envelope(raw)
@@ -160,6 +161,7 @@ def run_agent(
                 command="(agent output rejected)",
                 reasoning=f"Invalid envelope after repair retry: {exc}",
                 uncertainty_flags=["tool_failed"],
+                failure_code="bad_agent_output",
             )
 
 
@@ -224,6 +226,7 @@ def run_session(
             command=claimed.command,
             reasoning=f"Verification failed: {exc}",
             uncertainty_flags=["tool_failed"],
+            failure_code="tool_error",
         )]
     rejected = [v for v in verified
                 if not v.ran and v.reasoning.startswith(RECEIPT_REJECTED)]
