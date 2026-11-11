@@ -491,24 +491,23 @@ def confusion_summary(state_path: Path) -> dict:
     case_details: list[dict[str, object]] = []
     for entry in results.values():
         truth = entry.get("truth")
+        classes = _entry_classes(entry)
         if truth == "UNK":
             unk_count += 1
             case_details.append({
                 "stem": entry.get("stem"),
                 "truth": truth,
                 "decision": entry.get("decision"),
-                "predicted_class": entry.get("predicted_class"),
-                "likely_class": entry.get("likely_class"),
-                "likely_confidence": entry.get("likely_confidence"),
                 "report": entry.get("report"),
                 "tool_votes": entry.get("tool_votes", []),
+                **classes,
             })
             continue
         if truth not in class_names:
             raise ValueError(f"Unknown ground-truth class in journal: {truth!r}")
 
         decision = entry.get("decision")
-        predicted_class = entry.get("predicted_class")
+        predicted_class = classes["predicted_class"]
         if decision == "benign":
             if predicted_class not in class_names:
                 raise ValueError(
@@ -533,6 +532,8 @@ def confusion_summary(state_path: Path) -> dict:
             "truth": truth,
             "decision": decision,
             "predicted_class": predicted_class,
+            "likely_class": classes["likely_class"],
+            "likely_confidence": classes["likely_confidence"],
             "report": entry.get("report"),
             "tool_votes": entry.get("tool_votes", []),
         })
@@ -662,6 +663,125 @@ def parse_tool_votes(report_text: str) -> list[dict[str, object]]:
             "agent_uncertainty_flags": agent_flags,
         })
     return votes
+
+
+DECISION_RE = re.compile(
+    r"^- Decision: \*\*.+?\*\* — (?P<reason>.*)$", re.MULTILINE)
+NAMED_CLASS_RES = (
+    re.compile(r"^weighted majority: (?P<cls>.+?) \("),
+    re.compile(r"^borderline verdict \((?P<cls>.+?), "),
+    re.compile(r"^malignancy vote \((?P<cls>.+?), "),
+)
+LIKELY_RE = re.compile(
+    r"^- Likely class \(advisory\): (?P<cls>.+?) "
+    r"\(confidence (?P<conf>.+?)\)$", re.MULTILINE)
+
+
+def _known_classes() -> set[str]:
+    return set(DX_TO_CLASS.values())
+
+
+def _tally_fields(votes: list[dict[str, object]]
+                  ) -> tuple[str | None, float | None]:
+    """Referee tally over distinct countable rows: (class, confidence).
+
+    Mirrors control.decide: one vote per TOOL (the tool's best countable
+    verdict counts once) and the class confidence is the highest confidence
+    among that class's unique verdicts. Countable means a known class AND a
+    confidence — a row with `None` confidence never voted.
+    """
+    best: dict[str, tuple[str, float]] = {}
+    for vote in votes:
+        cls = vote.get("predicted_class")
+        tool = str(vote.get("tool") or "")
+        confidence = vote.get("confidence")
+        if not tool or cls not in _known_classes() or confidence is None:
+            continue
+        value = float(confidence)
+        if tool not in best or value > best[tool][1]:
+            best[tool] = (str(cls), value)
+    if not best:
+        return None, None
+    tally: dict[str, int] = {}
+    for cls, _ in best.values():
+        tally[cls] = tally.get(cls, 0) + 1
+    winner = max(
+        tally,
+        key=lambda name: (tally[name], max(
+            conf for cls, conf in best.values() if cls == name)),
+    )
+    confidence = max(conf for cls, conf in best.values() if cls == winner)
+    return winner, confidence
+
+
+def parse_reported_classes(report_text: str,
+                           votes: list[dict[str, object]] | None = None
+                           ) -> dict[str, object]:
+    """Class fields for the case-details CSV from one round report.
+
+    `predicted_class` is the class the referee's fired rule named. A
+    suspicious or inconclusive round has no benign majority, so it falls
+    back to the advisory tally winner and then to the most-voted class in
+    the receipt table. The old parser only recognised the benign-majority
+    wording, which is why every suspicious row wrote an empty column.
+    """
+    likely_class = None
+    likely_confidence = None
+    likely = LIKELY_RE.search(report_text)
+    if likely:
+        likely_class = likely.group("cls").strip()
+        try:
+            likely_confidence = float(likely.group("conf"))
+        except (TypeError, ValueError):
+            likely_confidence = None
+
+    predicted_class = None
+    decision = DECISION_RE.search(report_text)
+    if decision:
+        reason = decision.group("reason").strip()
+        for rule in NAMED_CLASS_RES:
+            named = rule.match(reason)
+            if named:
+                predicted_class = named.group("cls").strip()
+                break
+    rows = votes if votes is not None else parse_tool_votes(report_text)
+    tally_class, tally_confidence = _tally_fields(rows)
+    if likely_class is None:
+        # Old reports predate the advisory line; the tally is the same
+        # computation the referee performs, so nothing is invented.
+        likely_class = tally_class
+        likely_confidence = tally_confidence
+    if predicted_class is None:
+        predicted_class = tally_class or likely_class
+    return {
+        "predicted_class": predicted_class,
+        "likely_class": likely_class,
+        "likely_confidence": likely_confidence,
+    }
+
+
+def _entry_classes(entry: dict) -> dict[str, object]:
+    """Journal class fields, backfilled from the stored report.
+
+    The journal is append-only, so rows written before a parser fix keep
+    their nulls. The report is the authoritative artifact and carries the
+    same evidence (decision line, advisory class, receipt table), so a
+    summary over an old journal self-heals instead of writing blanks.
+    """
+    keys = ("predicted_class", "likely_class", "likely_confidence")
+    values = {key: entry.get(key) for key in keys}
+    if values["predicted_class"] is not None and values["likely_class"] is not None:
+        return values
+    path = entry.get("report")
+    if not path:
+        return values
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return values
+    parsed = parse_reported_classes(text)
+    return {key: values[key] if values[key] is not None else parsed[key]
+            for key in keys}
 
 
 def blur_variance(image_path) -> float:
@@ -813,33 +933,15 @@ def main() -> int:
                     f"Could not read referee decision from {report_path}"
                 )
             decision = decision_match.group(1)
-            decision_reason = decision_match.group(2)
-            predicted_class = next(
-                (
-                    class_name for class_name in DX_TO_CLASS.values()
-                    if decision_reason.startswith(
-                        f"weighted majority: {class_name} ("
-                    )
-                ),
-                None,
-            )
+            tool_votes = parse_tool_votes(report_text)
+            reported = parse_reported_classes(report_text, tool_votes)
+            predicted_class = reported["predicted_class"]
             if decision == "benign" and predicted_class is None:
                 raise ValueError(
                     f"Could not read final class from {report_path}"
                 )
-            tool_votes = parse_tool_votes(report_text)
-            likely_match = re.search(
-                r"^- Likely class \(advisory\): (.+?) \(confidence (.+?)\)$",
-                report_text,
-                flags=re.MULTILINE,
-            )
-            likely_class = likely_match.group(1).strip() if likely_match else None
-            try:
-                likely_confidence = (
-                    float(likely_match.group(2)) if likely_match else None
-                )
-            except (TypeError, ValueError):
-                likely_confidence = None
+            likely_class = reported["likely_class"]
+            likely_confidence = reported["likely_confidence"]
         except KeyboardInterrupt:
             print(
                 "\nInterrupted. Completed cases are saved; rerun this command "

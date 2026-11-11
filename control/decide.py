@@ -138,7 +138,8 @@ def decide(
                 and (v.confidence or 0.0) >= borderline_threshold):
             return _attach({
                 "decision": "suspicious",
-                "reason": f"malignancy vote ({v.confidence})",
+                "reason": (f"malignancy vote ({v.predicted_class}, "
+                           f"{v.confidence})"),
                 "rule": RULE_MALIGNANCY,
                 "verdicts_counted": counted,
                 "distinct_tools": len(unique),
