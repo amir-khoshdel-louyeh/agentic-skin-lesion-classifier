@@ -57,8 +57,10 @@ def test_session_reliability_checks():
     # calibrated pool may contain none of them at a given time, so exercise
     # the renderer directly with a known metadata tool instead of assuming
     # membership.
+    # Lines are labelled with the module stem (`multimodal_fusion`), which
+    # is what the command must name — not the dashed manifest name.
     meta_lines = [line for line in meta_case.splitlines()
-                  if "multimodal-fusion" in line]
+                  if "multimodal_fusion" in line]
     check("lines-need-metadata-only-where-required",
           bool(meta_lines) and "--metadata" in meta_lines[0],
           "metadata tool line missing")

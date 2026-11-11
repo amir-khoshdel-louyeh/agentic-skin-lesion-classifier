@@ -24,9 +24,19 @@ Use any ONE ready diagnostic tool, e.g.:
 
 ```bash
 python tools/ham10000_cnn.py --image <path_to_image>
+python tools/dermai_b0.py --image <path_to_image>
+python tools/skin_lesion_mid.py --image <path_to_image>
+python tools/skin_lesion_high.py --image <path_to_image>
 python tools/multimodal_fusion.py --image <path_to_image> --metadata '<json>'
 python tools/ensemble_high.py --image <path_to_image> --metadata '<json>'
+python tools/isic_convnext_tiny.py --image <path_to_image>
+python tools/isic_convnext_small.py --image <path_to_image>
+python tools/isic_resnet50.py --image <path_to_image>
+python tools/isic_vit.py --image <path_to_image>
+python tools/isic_efficientnet_b4.py --image <path_to_image>
 ```
+
+Your brief carries the full pre-filled lines; run one of those exactly.
 
 ## Output
 

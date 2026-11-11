@@ -17,13 +17,21 @@ via the steer note.
 
 ```bash
 python tools/ham10000_cnn.py --image <path_to_image>
-python tools/multimodal_fusion.py --image <path_to_image> --metadata '<json>'
-python tools/ensemble_high.py --image <path_to_image> --metadata '<json>'
 python tools/dermai_b0.py --image <path_to_image>
-python tools/ham10000_cnn.py --image <path_to_image>
 python tools/skin_lesion_mid.py --image <path_to_image>
 python tools/skin_lesion_high.py --image <path_to_image>
+python tools/multimodal_fusion.py --image <path_to_image> --metadata '<json>'
+python tools/ensemble_high.py --image <path_to_image> --metadata '<json>'
+python tools/isic_convnext_tiny.py --image <path_to_image>
+python tools/isic_convnext_small.py --image <path_to_image>
+python tools/isic_resnet50.py --image <path_to_image>
+python tools/isic_vit.py --image <path_to_image>
+python tools/isic_efficientnet_b4.py --image <path_to_image>
 ```
+
+The pool above is the live pool (11 calibrated diagnostic tools). Your
+brief always carries the full pre-filled lines; this list is for
+reference only — never invent a tool that is not in the brief.
 
 VLM tools (`drdiag-vlm`, `vlm-ollama`) are NOT in the pool. Support
 tools (`quality_gate`, `preprocess`, `abcde_analyzer`) belong to the

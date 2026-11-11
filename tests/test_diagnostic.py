@@ -15,7 +15,8 @@ sys.path.insert(0, str(ROOT))
 
 from agents.runner import build_agent_prompt, run_agent  # noqa: E402
 from control.brain import diagnostic_pool, session_tools  # noqa: E402
-from control.manifest import load_manifest, render_subset  # noqa: E402
+from control.manifest import (load_manifest, render_subset,  # noqa: E402
+                              render_subset_for_case)
 from control.prompts import load_role  # noqa: E402
 
 def test_diagnostic_checks():
@@ -48,6 +49,16 @@ def test_diagnostic_checks():
           and "vlm-ollama" not in diag_text, diag_text[:300])
     for name in ("quality-gate", "preprocess", "abcde-analyzer"):
         check(f"pool-hides-{name}", name not in diag_text, diag_text[:300])
+
+    # 1b. Case-rendered lines are labelled with the module stem the command
+    # must name. The old dashed label (`skin-lesion-high`) was copied into
+    # `command` by sessions and rejected as a non-command.
+    case_text = render_subset_for_case(
+        manifest, tuple(pool), {"image_path": "case.jpg", "metadata": {}})
+    check("case-lines-label-module", "- skin_lesion_high:" in case_text,
+          case_text[:400])
+    check("case-lines-no-dashed-label",
+          "- skin-lesion-high:" not in case_text, case_text[:400])
 
     # 2. No `use ONLY <role>` scripts anywhere in the session path. (A pool
     # boundary — "ONLY tools listed in your pool, never invent commands" —

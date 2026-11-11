@@ -134,7 +134,12 @@ def render_subset_for_case(manifest: Manifest, names: tuple[str, ...],
             cmd += f" --metadata '{metadata}'"
         if tool.category == "preprocessing":
             cmd += f" --output {cleaned_output_path(record)}"
-        lines.append(f"- {tool.name}: `{cmd}`")
+        # Label each line with the module stem, NOT the dashed manifest
+        # name: sessions copied `skin-lesion-high` (the old label) into
+        # `command`, which the referee rejected as a non-command. The
+        # label now matches the filename the command must name.
+        label = Path(tool.command).stem
+        lines.append(f"- {label}: `{cmd}`")
     return "\n".join(lines)
 
 
