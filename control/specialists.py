@@ -72,5 +72,8 @@ def confine_specialist(verified, disease: str,
             reasoning=(f"Specialist off-shortlist ({verified.predicted_class} "
                        f"not in {shortlisted}) — recorded as no evidence."),
             uncertainty_flags=["tool_failed"],
+            # The vote is not a tool failure, but the row is no evidence:
+            # naming the cause keeps it readable in Part A and the digest.
+            failure_code="off_shortlist",
         )
     return verified

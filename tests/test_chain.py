@@ -104,6 +104,8 @@ def test_chain_checks():
                              ["Melanoma", "Melanocytic nevi"])
     check("off-shortlist-no-evidence", off.ran is False
           and "off-shortlist" in off.reasoning, str(off))
+    check("off-shortlist-names-its-code",
+          off.failure_code == "off_shortlist", str(off))
     on = confine_specialist(env("Melanoma"), "Melanoma",
                             ["Melanoma", "Melanocytic nevi"])
     check("on-shortlist-passes", on.ran is True
@@ -113,6 +115,8 @@ def test_chain_checks():
                         uncertainty_flags=["tool_failed"]),
         "Melanoma", ["Melanoma", "Melanocytic nevi"])
     check("dead-stays-dead", dead.ran is False)
+    check("dead-row-names-a-code", dead.failure_code == "no_evidence",
+          str(dead))
 
     # 6. Q&A never changes a vote: ask() with a live backend leaves the
     # stored decision/reason/thresholds untouched.
