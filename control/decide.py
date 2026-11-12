@@ -109,6 +109,7 @@ def decide(
     likely_class = None
     likely_confidence = None
     triage_info: dict | None = None
+    class_candidates: list[dict] = []
 
     def _attach(decision: dict) -> dict:
         decision.setdefault("likely_class", likely_class)
@@ -117,6 +118,13 @@ def decide(
             decision.setdefault("triage", triage_info)
         if tool_weights:
             decision.setdefault("weighting", "accuracy")
+        if class_candidates:
+            decision.setdefault("class_candidates", class_candidates)
+            # P2: a class nobody holds a majority for is reported as a
+            # hypothesis, not as an answer. Both vascular cases in the
+            # sweep were published as a confident wrong class.
+            decision.setdefault(
+                "class_ambiguous", class_candidates[0]["share"] < majority_floor)
         return decision
 
     countable = [v for v in verdicts if v.is_countable()]
@@ -156,6 +164,11 @@ def decide(
             (v.confidence or 0.0) for v in unique
             if v.predicted_class == likely_class
         )
+        _total = sum(_tally.values())
+        class_candidates = [
+            {"class": cls, "share": round(weight / _total, 4), "weight": weight}
+            for cls, weight in sorted(_tally.items(), key=lambda kv: -kv[1])[:3]
+        ]
     # Machine rules run FIRST and in order of specificity. The critic is an
     # LLM voice: it may only raise suspicion when no deterministic rule
     # already fired, so Part A always reports a reproducible reason.
@@ -444,6 +457,18 @@ def build_report(
             f"- Likely class (advisory): {decision['likely_class']} "
             f"(confidence {decision.get('likely_confidence')})"
         )
+    # P2: when no class holds a majority, the class is a hypothesis with
+    # named alternatives, never a confident answer.
+    candidates = decision.get("class_candidates") or []
+    if decision.get("class_ambiguous") and len(candidates) >= 2:
+        lines.append(
+            "- Class hypothesis: not separable — no class holds a majority; "
+            "top-2: " + ", ".join(
+                f"{c['class']} {c['share']:.2f}" for c in candidates[:2]))
+    elif len(candidates) >= 2:
+        lines.append(
+            "- Class candidates: " + ", ".join(
+                f"{c['class']} {c['share']:.2f}" for c in candidates[:3]))
     # P1: the malignancy score and the class hypothesis are two different
     # answers; Part A shows both so a reader can see why a confident class
     # still escalated (or why a benign class did not).

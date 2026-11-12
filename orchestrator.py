@@ -856,6 +856,8 @@ def run_round(
                          "counted": spec_classes},
         "decision": decision["decision"],
         "reason": decision["reason"],
+        "class_candidates": decision.get("class_candidates"),
+        "class_ambiguous": decision.get("class_ambiguous"),
         "report": out.name,
         "thresholds": thresholds,
         # Vote weights are part of the decision record: without them a

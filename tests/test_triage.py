@@ -124,6 +124,45 @@ def test_shipped_calibration_is_sane():
     assert policy.members
 
 
+def test_split_vote_yields_candidates_and_an_ambiguous_class():
+    verdicts = [vote("a", "Melanocytic nevi", 0.9),
+                vote("b", "Benign keratosis", 0.9),
+                vote("c", "Dermatofibroma", 0.9)]
+
+    decision = decide(verdicts, triage_policy=TriagePolicy(threshold=0.9))
+
+    assert decision["class_ambiguous"] is True
+    assert [c["class"] for c in decision["class_candidates"]] == [
+        "Melanocytic nevi", "Benign keratosis", "Dermatofibroma"]
+    assert decision["class_candidates"][0]["share"] == round(1 / 3, 4)
+
+
+def test_majority_class_is_not_flagged_ambiguous():
+    verdicts = [vote("a", "Melanocytic nevi", 0.9),
+                vote("b", "Melanocytic nevi", 0.9),
+                vote("c", "Benign keratosis", 0.9)]
+
+    decision = decide(verdicts, triage_policy=TriagePolicy(threshold=0.9))
+
+    assert decision["class_ambiguous"] is False
+    assert decision["class_candidates"][0]["share"] == round(2 / 3, 4)
+
+
+def test_report_names_the_class_alternatives():
+    from control.decide import build_report
+
+    verdicts = [vote("a", "Vascular lesions", 0.6),
+                vote("b", "Basal cell carcinoma", 0.6),
+                vote("c", "Squamous cell carcinoma", 0.6)]
+    decision = decide(verdicts, triage_policy=TriagePolicy(threshold=0.9))
+    record = {"image_path": "case.jpg", "metadata": {}, "truth": "Vascular lesions"}
+
+    report = build_report(record, verdicts, decision, include_part_b=False)
+
+    assert "Class hypothesis: not separable" in report
+    assert "top-2: Vascular lesions 0.33, Basal cell carcinoma 0.33" in report
+
+
 def test_report_shows_triage_alongside_the_class_vote():
     from control.decide import build_report
 
