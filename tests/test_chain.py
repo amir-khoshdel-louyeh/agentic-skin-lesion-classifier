@@ -110,6 +110,14 @@ def test_chain_checks():
                             ["Melanoma", "Melanocytic nevi"])
     check("on-shortlist-passes", on.ran is True
           and on.predicted_class == "Melanoma")
+    # The other shortlisted disease is the finding the advocacy round was
+    # paid for, not a third candidate: it must survive even though it
+    # contradicts the assignment.
+    rival = confine_specialist(env("Melanocytic nevi"), "Melanoma",
+                               ["Melanoma", "Melanocytic nevi"])
+    check("rival-shortlisted-disease-passes",
+          rival.ran is True and rival.predicted_class == "Melanocytic nevi",
+          str(rival))
     dead = confine_specialist(
         VerdictEnvelope(ran=False, command="x", reasoning="r",
                         uncertainty_flags=["tool_failed"]),

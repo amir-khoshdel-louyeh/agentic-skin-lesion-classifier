@@ -335,6 +335,33 @@ def test_image_mismatch_is_rejected_before_execution(harness):
     assert "image path does not match" in result.reasoning
 
 
+def test_duplicated_directory_segment_is_a_typo_not_a_mismatch(harness):
+    """A hand-copied path that doubles a directory still names this case."""
+    record, manifest, _command = harness
+    record_image = Path(record["image_path"])
+    typo = record_image.parent / record_image.parent.name / record_image.name
+    assert not typo.exists()
+    calls = []
+
+    def runner(cmd, **kwargs):
+        calls.append(cmd)
+        return Proc(stdout=json.dumps({
+            "status": "success", "disease_name": "Melanoma",
+            "confidence_score": 0.8, "uncertainty_flags": [],
+        }))
+
+    result = orchestrator.verify_receipt(
+        claim(f"python tools/ham10000_cnn.py --image {typo}"),
+        record, manifest, runner=runner,
+    )
+
+    assert len(calls) == 1
+    # The executed command carries the record's image, never the typo.
+    assert str(record_image) in calls[0]
+    assert result.ran is True
+    assert result.predicted_class == "Melanoma"
+
+
 def test_every_claimed_tool_gets_its_own_receipt(harness):
     record, manifest, command = harness
     calls = []

@@ -492,18 +492,32 @@ def make_prompt_file(
     contents = yaml.safe_dump(
         records, allow_unicode=True, sort_keys=False, width=100
     )
+    selected_records = [{"image_path": case["image_path"]} for case in cases]
     if prompt_path.exists():
-        if prompt_path.read_text(encoding="utf-8") != contents:
+        existing_text = prompt_path.read_text(encoding="utf-8")
+        if existing_text == contents:
+            return prompt_path
+        # A stale prompt file from an earlier run (e.g. one with a smaller
+        # record_base) may still describe the same selected cases, only with
+        # different demo-record padding. Regenerating it is safe in that case;
+        # a differing selection is not, and must be resolved by the user.
+        try:
+            existing_records = yaml.safe_load(existing_text)
+        except yaml.YAMLError:
+            existing_records = None
+        tail_matches = (
+            len(selected_records) > 0
+            and isinstance(existing_records, list)
+            and len(existing_records) >= len(selected_records)
+            and existing_records[-len(selected_records):] == selected_records
+        )
+        if not tail_matches:
             raise FileExistsError(
                 f"Generated prompt file already exists with different contents: "
                 f"{prompt_path}"
             )
-    else:
-        prompt_path.parent.mkdir(parents=True, exist_ok=True)
-        with prompt_path.open("x", encoding="utf-8") as handle:
-            handle.write(contents)
-            handle.flush()
-            os.fsync(handle.fileno())
+    prompt_path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(prompt_path, contents)
     return prompt_path
 
 

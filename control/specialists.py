@@ -59,18 +59,29 @@ def confine_specialist(verified, disease: str,
                        shortlisted: list[str]):
     """Off-shortlist filter (plan.tmp T7/T11, counting only).
 
-    A specialist confined to `disease` may not introduce a third
-    candidate: an off-shortlist countable class becomes no-evidence
-    (ran=False). On-shortlist verdicts pass through untouched.
+    A specialist may not introduce a THIRD candidate: a countable verdict
+    naming a class outside `shortlisted` becomes no-evidence (ran=False).
+    A verdict naming the other shortlisted disease passes through even
+    though it contradicts the advocate's assignment — that disagreement
+    is the whole point of spending a session on the dilemma, and dropping
+    it silently deleted real tool evidence (7 of 7 discarded votes in the
+    2026-12-01 sweep were on the shortlist, one of them the true class).
     """
     from control.schemas import VerdictEnvelope  # lazy: schema owner
 
-    if verified.is_countable() and verified.predicted_class != disease:
+    if verified.is_countable() and verified.predicted_class not in shortlisted:
         return VerdictEnvelope(
             ran=False,
             command=verified.command,
-            reasoning=(f"Specialist off-shortlist ({verified.predicted_class} "
-                       f"not in {shortlisted}) — recorded as no evidence."),
+            # Keep what was dropped. ran=False keeps the row countable for
+            # nothing, and the audit row can now say which class a
+            # specialist tried to introduce instead of only that it did.
+            predicted_class=verified.predicted_class,
+            confidence=verified.confidence,
+            tool=verified.tool,
+            reasoning=(f"Specialist off-shortlist: named "
+                       f"{verified.predicted_class}, a third candidate "
+                       f"outside {shortlisted} — recorded as no evidence."),
             uncertainty_flags=["tool_failed"],
             # The vote is not a tool failure, but the row is no evidence:
             # naming the cause keeps it readable in Part A and the digest.

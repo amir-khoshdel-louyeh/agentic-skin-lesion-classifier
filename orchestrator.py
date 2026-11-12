@@ -209,9 +209,19 @@ def verify_receipt(
         return rejected(f"tool not in the diagnostic pool: {tool_rel}",
                         code="not_in_pool")
     record_image = str(resolve(str(record.get("image_path"))))
-    if str(resolve(image_arg)) != record_image:
-        return rejected("image path does not match the record",
-                        code="image_mismatch")
+    claimed_image = resolve(image_arg)
+    if str(claimed_image) != record_image:
+        # Copying a long absolute path by hand sometimes duplicates a
+        # directory segment (".../ISIC_2019_Test_Input/ISIC_2019_Test_Input/
+        # ISIC_0064950.jpg"). The command re-executed below always uses
+        # the record's image, so a path that names the same file, does not
+        # exist, and differs only by its directory is a typo, not a claim
+        # about another image — rejecting it threw away a real verdict.
+        # A different filename, or a path that really exists elsewhere,
+        # is still a mismatch.
+        if claimed_image.exists() or claimed_image.name != Path(record_image).name:
+            return rejected("image path does not match the record",
+                            code="image_mismatch")
     cmd = [sys.executable, str(resolve(tool_rel)), "--image", record_image]
     if "--metadata" in parts:
         # Metadata is re-taken from the record, never from agent text:

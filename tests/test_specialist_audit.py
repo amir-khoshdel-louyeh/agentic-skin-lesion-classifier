@@ -25,6 +25,10 @@ def test_confined_specialist_row_is_traceable():
     assert row["tool"] == "ham10000_cnn"
     assert row["failure_code"] == "off_shortlist"
     assert row["receipt_id"] is None
+    # What was dropped is part of the record, not only the fact of a drop.
+    assert off.predicted_class == "Vascular lesions"
+    assert off.confidence == 0.8
+    assert off.is_countable() is False
 
 
 def test_audit_records_specialist_verdicts():
