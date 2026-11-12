@@ -353,6 +353,104 @@ def resolve_cleaned_image(record: dict, quality: dict,
     return path
 
 
+def control_side_clean(record: dict, gate_evidence: dict, *,
+                       steps: str = "hair", timeout: int = 300,
+                       runner=None, gate=None) -> tuple[Path | None, dict]:
+    """Cleaned image when the gate failed and the agent did not clean.
+
+    The Quality Agent owns the clean-or-not judgment, but the 16-case
+    sweep showed it never exercised it: 11 blurry images went forward
+    untouched and every downstream tool voted on a frame the gate had
+    already rejected.
+
+    Steps default to `hair` only. Measured on the ten flagged images of
+    that sweep, `hair,denoise` cuts the gate's blur variance 5-10x
+    (20.0 -> 3.8, 30.2 -> 5.4) because denoise smooths lesion texture,
+    so denoise is exactly wrong for an image already rejected as blurry;
+    hair inpainting leaves sharpness roughly intact (20.0 -> 19.0,
+    60.3 -> 61.5).
+
+    The cleaned copy is accepted ONLY when the gate passes on it; a
+    still-failed copy is never handed to the sessions (it measured worse
+    in 4 of 10 cases). Either way the attempt and both gate results are
+    recorded, which is what turns "no preprocessing was performed" into
+    actionable evidence. It supplies evidence, never a verdict: the
+    agent's `flagged` stands, so a round cleaned this way cannot end
+    `benign`. Returns (path, info); path is None unless accepted.
+    """
+    import subprocess
+    import sys
+    import time as _time
+
+    from control.manifest import cleaned_output_path
+    from control.paths import resolve
+
+    output = cleaned_output_path(record)
+    info: dict = {
+        "applied": False,
+        "source": "control fallback (gate failed, agent did not clean)",
+        "tool": "preprocess",
+        "steps": steps,
+        "exit_code": None,
+        "duration_ms": 0,
+        "image": str(record.get("image_path") or ""),
+        "output": str(output),
+        "accepted": False,
+        "error": "",
+        "gate_before": {"passed": gate_evidence.get("passed"),
+                        "flags": list(gate_evidence.get("flags") or [])},
+        "gate_after": None,
+    }
+    if gate is None:
+        from control.guard import run_guard
+
+        gate = run_guard
+    cmd = [sys.executable, str(resolve("tools/preprocess.py")),
+           "--image", str(resolve(str(record.get("image_path")))),
+           "--output", str(output), "--steps", steps]
+    started = _time.perf_counter()
+    try:
+        if runner is None:
+            from control.paths import ROOT_DIR
+
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=timeout, cwd=str(ROOT_DIR))
+        else:
+            proc = runner(cmd, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - evidence, not crash
+        info["duration_ms"] = int((_time.perf_counter() - started) * 1000)
+        info["error"] = f"preprocess failed to run: {str(exc)[:200]}"
+        return None, info
+    info["duration_ms"] = int((_time.perf_counter() - started) * 1000)
+    info["exit_code"] = getattr(proc, "returncode", None)
+    if info["exit_code"] != 0:
+        detail = (getattr(proc, "stderr", "") or getattr(proc, "stdout", "")
+                  or "exit!=0")
+        info["error"] = str(detail).strip()[-200:]
+        return None, info
+    try:
+        payload = json.loads(getattr(proc, "stdout", "") or "{}")
+        if isinstance(payload, dict):
+            info["hair_pixels_inpainted"] = payload.get("hair_pixels_inpainted")
+            info["steps_applied"] = payload.get("steps_applied")
+    except (TypeError, ValueError):
+        pass
+    cleaned = Path(str(output))
+    if not cleaned.is_file():
+        info["error"] = (
+            f"preprocess reported success but wrote no file: {output}")
+        return None, info
+    after = gate(str(cleaned))
+    info["gate_after"] = after
+    if not after.get("passed", False):
+        flags = ",".join(after.get("flags") or []) or "unknown"
+        info["error"] = f"cleaned image still fails the gate: {flags}"
+        return None, info
+    info["applied"] = True
+    info["accepted"] = True
+    return cleaned, info
+
+
 def quality_line(quality: dict) -> str:
     """One-line audit/report rendering: verdict + cited reasons."""
     verdict = quality.get("verdict", "flagged")

@@ -333,6 +333,20 @@ def build_report(
             lines.append(f"- Gate (control): {'; '.join(control_cites[:3])}")
         if quality.get("cleaned_rejected"):
             lines.append(f"- Cleaned rejected: {quality['cleaned_rejected']}")
+        # Control-side fallback (P0): the gate rejected the image and the
+        # Quality Agent did not clean it, so control ran `preprocess` to
+        # the offered output path. Shown with both gates so the reader can
+        # tell a successful rescue from a failed one.
+        fallback = quality.get("control_preprocess")
+        if fallback:
+            before = fallback.get("gate_before") or {}
+            after = fallback.get("gate_after") or {}
+            state = "applied" if fallback.get("accepted") else "not applied"
+            lines.append(
+                f"- Preprocess (control fallback): {state} — "
+                f"gate before={before.get('passed')} "
+                f"after={after.get('passed') if after else 'n/a'}; "
+                f"{(fallback.get('error') or 'gate passes on the cleaned copy')}")
     else:
         lines += ["", "- Quality: not recorded this round."]
     lines += [

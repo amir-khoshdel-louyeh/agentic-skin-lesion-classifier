@@ -33,8 +33,8 @@ from control.manifest import (cleaned_output_path, load_manifest,
                               render_subset_for_case)
 from control.paths import resolve, startup_path_check
 from control.prompts import effective_thresholds
-from control.quality import (QUALITY_TOOLKIT, gate_cite, quality_binds,
-                             quality_line, resolve_cleaned_image,
+from control.quality import (QUALITY_TOOLKIT, control_side_clean, gate_cite,
+                             quality_binds, quality_line, resolve_cleaned_image,
                              run_quality)
 from control.observability import append_event, event, new_run_id
 from control.router import format_segmentation_line, run_abcde, run_segmentation
@@ -502,6 +502,37 @@ def run_round(
         quality["cleaned_rejected"] = (
             "cleaned_image is not the offered output path or is missing: "
             f"{expected_clean}")
+    # P0: a failed gate with no agent-cleaned image is exactly the state
+    # the sweep left every blurry case in (11/16 flagged, zero preprocess
+    # records), so control runs the same preprocess line the skill offers
+    # and accepts it only when the gate passes on the cleaned copy. The
+    # agent's verdict stands; this adds evidence, not a decision.
+    preprocess_info: dict = {}
+    if cleaned_image is not None:
+        preprocess_info = {"applied": True, "source": "quality agent",
+                           "cleaned_image": str(cleaned_image),
+                           "accepted": True, "error": ""}
+    elif not guard.get("passed", True):
+        _t0 = _time.perf_counter()
+        cleaned_image, preprocess_info = control_side_clean(record, guard)
+        timings["preprocess_s"] = round(_time.perf_counter() - _t0, 2)
+        quality["control_preprocess"] = preprocess_info
+        _emit("preprocess", {"accepted": preprocess_info.get("accepted"),
+                             "error": preprocess_info.get("error", "")})
+        _observe("preprocess", duration_s=timings["preprocess_s"],
+                 accepted=bool(preprocess_info.get("accepted")))
+        if preprocess_info.get("accepted"):
+            quality_text += (
+                " | control fallback: preprocessing applied to the active "
+                "image and the gate passes on the cleaned copy (the "
+                "quality verdict itself stands)")
+        else:
+            quality_text += (
+                " | control fallback: preprocess ran but the cleaned copy "
+                "still fails the gate, so the original image is in use — "
+                "treat quality as the binding limitation"
+                + (f" ({preprocess_info.get('error')})"
+                   if preprocess_info.get("error") else ""))
     active_record = dict(record)
     active_gate = guard
     if cleaned_image is not None:
@@ -509,13 +540,12 @@ def run_round(
         # Re-gate the file the receipts will actually be executed against:
         # preprocess can leave a blurry original blurry, and the decision
         # must bind to the image in use, not to the original.
-        active_gate = run_guard(str(cleaned_image))
+        active_gate = (preprocess_info.get("gate_after")
+                       or run_guard(str(cleaned_image)))
         quality["control_cites"] = [
             *quality.get("control_cites", []),
             gate_cite(active_gate, label="active"),
         ]
-    preprocess_info = ({"cleaned_image": str(cleaned_image)}
-                       if cleaned_image is not None else None)
     # Pre-rendered EXACT lines for the ACTIVE image (real path + metadata
     # already filled in): sessions copy-paste them, so command-form
     # transcription errors cannot happen.
