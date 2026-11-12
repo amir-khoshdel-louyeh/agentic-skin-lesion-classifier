@@ -704,6 +704,7 @@ def run_round(
         if order.get("stop"):
             # Session numbering counts SESSIONS, not receipts: a session
             # with two tools used to inflate the stop note's number.
+            stop_reason_text = "brain stop"
             steers.append({"session": len(sessions_log) + 1, **order,
                            "stopped": True})
             break
@@ -872,10 +873,16 @@ def run_round(
         "preprocess": preprocess_info or {},
         "critic": {"sustained": critic_sustained,
                    "reasons": critic_reasons},
+        # P3: specialist rows appear in Part A, so the audit carries them
+        # too. Without this a report row (including a confined vote) had
+        # no machine record behind it — the gap the receipt-code failure
+        # exposed in the 16-case sweep.
         "specialists": {"shortlist": diseases,
                          "brief_source": brief_source,
                          "briefs": briefs,
-                         "counted": spec_classes},
+                         "counted": spec_classes,
+                         "verdicts": [receipt_ledger_row(v)
+                                      for v in specialist_verdicts]},
         "decision": decision["decision"],
         "reason": decision["reason"],
         "class_candidates": decision.get("class_candidates"),
