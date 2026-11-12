@@ -941,6 +941,19 @@ def main() -> int:
 
     if args.limit is not None:
         pending = pending[:args.limit]
+    if not pending:
+        # A completed journal is resumed, never re-run: a silent zero-case
+        # invocation looks exactly like a finished sweep and quietly reports
+        # results computed by older code, so say so out loud.
+        print(
+            f"Nothing to run: all {len(completed)}/{len(selected)} selected "
+            f"cases are already completed in {state_path}. A completed "
+            f"journal is resumed, never re-run, so code changes made since "
+            f"then are not reflected; archive the journal or pass "
+            f"--state <new path> to start a fresh run. The summary below "
+            f"re-uses the stored results.",
+            flush=True,
+        )
     prompt_path = make_prompt_file(record_base, selected, state_path)
     print(
         f"Selection: {selection['selection_mode']} ({len(selected)} cases); "
