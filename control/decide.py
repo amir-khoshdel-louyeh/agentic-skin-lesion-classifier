@@ -417,6 +417,10 @@ def build_report(
         lines += [
             "",
             f"- Quality: **{quality.get('verdict', 'flagged')}**{cleaned}",
+            *([f"- Quality (agent's own call): "
+               f"**{quality['agent_verdict']}** — "
+               f"{'; '.join(quality.get('agent_reasons') or []) or 'no reasons'}"]
+              if quality.get("agent_verdict") else []),
             f"- Reasons: {'; '.join(quality.get('reasons', []))}",
             f"- Cites (agent): {cites or 'none'}",
         ]

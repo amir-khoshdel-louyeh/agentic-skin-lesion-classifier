@@ -35,9 +35,9 @@ from control.manifest import (cleaned_output_path, load_manifest,
                               render_subset_for_case)
 from control.paths import resolve, startup_path_check
 from control.prompts import effective_thresholds
-from control.quality import (QUALITY_TOOLKIT, control_side_clean, gate_cite,
-                             quality_binds, quality_line, resolve_cleaned_image,
-                             run_quality)
+from control.quality import (QUALITY_TOOLKIT, bind_quality_to_gate,
+                             control_side_clean, gate_cite, quality_binds,
+                             quality_line, resolve_cleaned_image, run_quality)
 from control.toolweights import vote_weights
 from control.observability import append_event, event, new_run_id
 from control.router import format_segmentation_line, run_abcde, run_segmentation
@@ -498,8 +498,13 @@ def run_round(
     quality = run_quality(
         record, render_subset_for_case(manifest, QUALITY_TOOLKIT, record),
         agent_id=agent_id, gate_evidence=guard)
+    # Control owns the verdict: the gate measured this image, and a
+    # text-only role cannot invent a defect on a passing gate. The agent's
+    # own call is kept in the record (agent_verdict/agent_reasons).
+    quality = bind_quality_to_gate(quality, guard)
     timings["quality_s"] = round(_time.perf_counter() - _t0, 2)
     _emit("quality", {"verdict": quality.get("verdict"),
+                      "agent_verdict": quality.get("agent_verdict"),
                       "reasons": quality.get("reasons", [])})
     _observe("quality", duration_s=timings["quality_s"],
              verdict=quality.get("verdict"),

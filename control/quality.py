@@ -104,6 +104,59 @@ def quality_binds(quality: dict, active_gate: dict) -> bool:
     return not active_gate.get("passed", False)
 
 
+def bind_quality_to_gate(quality: dict, gate: dict | None) -> dict:
+    """Make the round's quality verdict follow the gate that measured it.
+
+    The Quality role is text-only: it cannot see the image, so every flag
+    it raises is an inference from numbers control already produced, and
+    in the 2026-12-01 sweeps it flagged every single round ("cannot
+    verify blur without processing the image"). That text is handed to
+    the Brain and to every diagnostic session as a limitation, so a
+    judgement with no measured basis was steering diagnosis on images the
+    gate had passed.
+
+      gate passes -> `pass`; an agent `flagged` is kept as
+                     `agent_verdict`/`agent_reasons` in the record.
+      gate fails  -> `flagged` with the gate's own flags; an agent `pass`
+                     cannot clear a measured defect.
+      `cleaned`   -> untouched: the cleaned copy is validated (offered
+                     path + re-gate) downstream and a rejected clean
+                     falls back to the gate verdict there.
+
+    Returns a copy; the agent's own words stay readable in the record.
+    """
+    out = dict(quality or {})
+    agent_verdict = out.get("verdict")
+    if agent_verdict not in VALID_VERDICTS:
+        out["verdict"] = "flagged"
+        return out
+    if agent_verdict == "cleaned":
+        return out
+    gate = gate or {}
+    passed = bool(gate.get("passed"))
+    flags = [str(f) for f in (gate.get("flags") or [])]
+    if passed and agent_verdict == "flagged":
+        out["agent_verdict"] = "flagged"
+        out["agent_reasons"] = list(out.get("reasons") or [])
+        out["verdict"] = "pass"
+        out["reasons"] = [
+            "control gate passed on the active image (no blur, exposure, "
+            "clipping or resolution flag); the agent's flag cited no "
+            "measured defect"
+        ]
+        return out
+    if not passed and agent_verdict == "pass":
+        out["agent_verdict"] = "pass"
+        out["agent_reasons"] = list(out.get("reasons") or [])
+        out["verdict"] = "flagged"
+        out["reasons"] = [
+            "control gate failed: "
+            + (", ".join(flags) if flags else "gate error with no flags")
+        ]
+        return out
+    return out
+
+
 def _release_llm() -> None:
     """Best-effort LLM unload after a session (sequential GPU)."""
     try:
@@ -461,4 +514,9 @@ def quality_line(quality: dict) -> str:
     reasons = "; ".join(quality.get("reasons", [])[:3])
     cleaned = quality.get("cleaned_image")
     extra = f" → {cleaned}" if verdict == "cleaned" and cleaned else ""
+    agent = quality.get("agent_verdict")
+    if agent and agent != verdict:
+        # The control gate owns the verdict; the agent's own call stays
+        # visible so a reader can see where the two disagreed.
+        reasons += f" (agent said {agent})"
     return f"Quality: {verdict}{extra} — {reasons}"
