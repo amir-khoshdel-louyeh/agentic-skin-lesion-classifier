@@ -2,10 +2,17 @@
 
 Rules (locked layer, not doctor-editable):
 - Only receipted verdicts count (command + exit_code 0 + known class).
-- ANY malignant vote (melanoma or SCC) at/above threshold, ANY tool
-  borderline flag, ANY confidence below the confidence floor, or an
-  unresolved quality flag forces "suspicious — refer to physician",
-  never a confident benign.
+- Triage and the class hypothesis are separate answers. Triage is the
+  confidence-weighted share of the counted evidence that names melanoma
+  or SCC, compared with a threshold calibrated for a target MEL/SCC
+  sensitivity (`calibration/triage.json`). It decides escalation.
+- With two or more distinct tools, a single borderline flag or a single
+  nervous tool no longer escalates: the round escalates on a malignant
+  share above the calibrated threshold, on a malignant majority, on no
+  class holding a majority of tool weight, on weak support for the
+  majority class, or on an unresolved quality flag.
+- A single countable tool keeps the strict per-verdict rules (no
+  corroboration exists to weigh), so thin evidence stays cautious.
 - Zero countable verdicts => "inconclusive — no evidence".
 - Otherwise weighted majority wins. One vote per TOOL: re-running the
   same model is not independent confirmation.
@@ -20,6 +27,7 @@ from pathlib import Path
 
 from control.paths import ROOT_DIR
 from control.schemas import VerdictEnvelope
+from control.triage import load_policy, triage_of
 
 # Both ISIC2019 malignancies escalate: SCC may never win a majority and
 # end up reported as benign. MALIGNANT_CLASS stays for compatibility.
@@ -36,6 +44,9 @@ RULE_MAJORITY = "weighted_majority"
 RULE_DILEMMA = "specialist_dilemma"
 RULE_QUALITY = "quality_flagged"
 RULE_CONFIDENCE = "confidence_floor"
+RULE_MALIGNANCY_SHARE = "malignancy_share"
+RULE_SPLIT = "evidence_split"
+RULE_SINGLE_SOURCE = "single_source"
 
 
 def reliability_of(reasoning: str) -> str:
@@ -82,6 +93,8 @@ def decide(
     confidence_threshold: float = 0.75,
     critic_objection: bool = False,
     quality_flagged: bool = False,
+    triage_policy=None,
+    majority_floor: float = 0.5,
 ) -> dict[str, object]:
     # plan.tmp T5: single-writer lock. ONLY re-executed VerdictEnvelopes
     # may vote. Anything else (e.g. a Quality Agent dict, critic text,
@@ -94,10 +107,13 @@ def decide(
                 f"{type(v).__name__}: advisory output is never countable.")
     likely_class = None
     likely_confidence = None
+    triage_info: dict | None = None
 
     def _attach(decision: dict) -> dict:
         decision.setdefault("likely_class", likely_class)
         decision.setdefault("likely_confidence", likely_confidence)
+        if triage_info is not None:
+            decision.setdefault("triage", triage_info)
         return decision
 
     countable = [v for v in verdicts if v.is_countable()]
@@ -133,41 +149,92 @@ def decide(
     # Machine rules run FIRST and in order of specificity. The critic is an
     # LLM voice: it may only raise suspicion when no deterministic rule
     # already fired, so Part A always reports a reproducible reason.
-    for v in unique:
-        if (v.predicted_class in MALIGNANT_CLASSES
-                and (v.confidence or 0.0) >= borderline_threshold):
+    #
+    # P1: triage is scored separately from the class hypothesis. The share
+    # is control-owned (confidence-weighted over the tools that voted), so
+    # one loud outlier can no longer escalate a whole round — that rule
+    # returned 15 suspicious in 16 cases because one of ~10 tools always
+    # carried a borderline flag.
+    policy = triage_policy or load_policy()
+    triage_info = triage_of(unique, _weights, policy)
+    if len(unique) < 2:
+        # One tool has no corroboration to weigh: keep the strict
+        # per-verdict rules (unchanged safety floor).
+        for v in unique:
+            if (v.predicted_class in MALIGNANT_CLASSES
+                    and (v.confidence or 0.0) >= borderline_threshold):
+                return _attach({
+                    "decision": "suspicious",
+                    "reason": (f"malignancy vote ({v.predicted_class}, "
+                               f"{v.confidence})"),
+                    "rule": RULE_MALIGNANCY,
+                    "verdicts_counted": counted,
+                    "distinct_tools": len(unique),
+                })
+            if ("borderline" in v.uncertainty_flags
+                    or (v.confidence or 0.0) < borderline_threshold):
+                return _attach({
+                    "decision": "suspicious",
+                    "reason": (f"borderline verdict ({v.predicted_class}, "
+                               f"{v.confidence})"),
+                    "rule": RULE_BORDERLINE,
+                    "verdicts_counted": counted,
+                    "distinct_tools": len(unique),
+                })
+            if (v.confidence is not None
+                    and v.confidence < confidence_threshold):
+                return _attach({
+                    "decision": "suspicious",
+                    "reason": (f"confidence below floor ({v.predicted_class}, "
+                               f"{v.confidence} < {confidence_threshold})"),
+                    "rule": RULE_CONFIDENCE,
+                    "verdicts_counted": counted,
+                    "distinct_tools": len(unique),
+                })
+    else:
+        share = triage_info.get("share")
+        if share is not None and share >= policy.threshold:
             return _attach({
                 "decision": "suspicious",
-                "reason": (f"malignancy vote ({v.predicted_class}, "
-                           f"{v.confidence})"),
+                "reason": (f"malignancy share {share:.2f} >= "
+                           f"{policy.threshold:.2f} (threshold calibrated "
+                           "for MEL/SCC sensitivity)"),
+                "rule": RULE_MALIGNANCY_SHARE,
+                "verdicts_counted": counted,
+                "distinct_tools": len(unique),
+            })
+        winner = triage_info.get("winner")
+        if winner in MALIGNANT_CLASSES:
+            return _attach({
+                "decision": "suspicious",
+                "reason": (f"malignancy majority ({winner}, "
+                           f"{triage_info['winner_share']:.2f} of tool weight)"),
                 "rule": RULE_MALIGNANCY,
                 "verdicts_counted": counted,
                 "distinct_tools": len(unique),
             })
-        if "borderline" in v.uncertainty_flags or (v.confidence or 0.0) < borderline_threshold:
+        winner_share = triage_info.get("winner_share") or 0.0
+        if winner_share < majority_floor:
             return _attach({
                 "decision": "suspicious",
-                "reason": f"borderline verdict ({v.predicted_class}, {v.confidence})",
-                "rule": RULE_BORDERLINE,
+                "reason": (f"evidence split: no class holds a majority "
+                           f"(best {winner} at {winner_share:.2f})"),
+                "rule": RULE_SPLIT,
                 "verdicts_counted": counted,
                 "distinct_tools": len(unique),
             })
-    # confidence_threshold is the minimum confidence a BENIGN conclusion
-    # may rest on. Raising it in the doctor file flags more cases, which
-    # is what prompts.py promises; at the default it coincides with the
-    # borderline rule above and changes nothing.
-    weak = [v for v in unique
-            if v.confidence is not None and v.confidence < confidence_threshold]
-    if weak:
-        worst = min(weak, key=lambda v: v.confidence or 0.0)
-        return _attach({
-            "decision": "suspicious",
-            "reason": (f"confidence below floor ({worst.predicted_class}, "
-                       f"{worst.confidence} < {confidence_threshold})"),
-            "rule": RULE_CONFIDENCE,
-            "verdicts_counted": counted,
-            "distinct_tools": len(unique),
-        })
+        # confidence_threshold still binds the class hypothesis itself: a
+        # majority class nobody is sure about is not a benign conclusion.
+        if (likely_confidence is not None
+                and likely_confidence < confidence_threshold):
+            return _attach({
+                "decision": "suspicious",
+                "reason": (f"weak class support ({likely_class}, "
+                           f"{likely_confidence} < {confidence_threshold})"),
+                "rule": RULE_CONFIDENCE,
+                "verdicts_counted": counted,
+                "distinct_tools": len(unique),
+            })
     # A flagged image may never end as "benign": the quality verdict is a
     # machine measurement, so it binds here instead of relying on an LLM
     # critic to notice it. Malignancy/borderline rules above keep their
@@ -365,6 +432,22 @@ def build_report(
             f"- Likely class (advisory): {decision['likely_class']} "
             f"(confidence {decision.get('likely_confidence')})"
         )
+    # P1: the malignancy score and the class hypothesis are two different
+    # answers; Part A shows both so a reader can see why a confident class
+    # still escalated (or why a benign class did not).
+    triage = decision.get("triage")
+    if triage:
+        share = triage.get("share")
+        shown = "n/a" if share is None else f"{share:.2f}"
+        lines.append(
+            f"- Triage (control): malignant share={shown} "
+            f"(threshold {triage.get('threshold'):.2f}, band="
+            f"{triage.get('band')}); winner share="
+            f"{triage.get('winner_share', 0.0):.2f}")
+        if triage.get("target_sensitivity") is not None:
+            lines.append(
+                "- Triage calibration: target MEL/SCC sensitivity "
+                f"{triage['target_sensitivity']} ({triage.get('source')})")
     if thresholds:
         lines.append(
             "- Thresholds in force: "

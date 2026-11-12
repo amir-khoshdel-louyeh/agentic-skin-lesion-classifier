@@ -47,9 +47,121 @@
     "calibration/skin-lesion-mid.json": {
       "bytes": 5350,
       "sha256": "bca5e444950d236e481d555d5c271fd489ab0b9cf8ff3b2dda13778015814b75"
+    },
+    "calibration/triage.json": {
+      "bytes": 3122,
+      "sha256": "3a4d0ccddd060e5c8a160b0cc2258a62eedbb512637af03b8b006d4bddc36dbc"
     }
   },
   "models": {
+    "models/_served/20261123_1445/dermai-b0-8class/best.pt": {
+      "bytes": 16350757,
+      "sha256": "235a1f51202f47338175a0830b73e14aea70e615f1c321a61544a7ad93e04aaf"
+    },
+    "models/_served/20261123_1445/dermai-b0-8class/calibration.json": {
+      "bytes": 364,
+      "sha256": "962892c24cbb5f1e1e18c02a87809a9a21b10e1c6c9e7c9393207b10b308127f"
+    },
+    "models/_served/20261123_1445/dermai-b0-8class/meta.json": {
+      "bytes": 3037,
+      "sha256": "5c3071350cf54747c1a4f9cf7ca03620feff272040bc7226994eaba793f0cd02"
+    },
+    "models/_served/20261123_1445/isic-convnext-small/best.pt": {
+      "bytes": 197947125,
+      "sha256": "5d0d06a6cfddc49309f5a4d8bf5bfbc1bd172cc5cf342f3dddf3b0f089aa07f3"
+    },
+    "models/_served/20261123_1445/isic-convnext-small/calibration.json": {
+      "bytes": 367,
+      "sha256": "68727515623cd53404e482b4f22a3fd4c3979a736ceaba4e717d982b1640f9a8"
+    },
+    "models/_served/20261123_1445/isic-convnext-small/meta.json": {
+      "bytes": 2596,
+      "sha256": "6654bf1d16c2f3a48179ad10069669095b75c5badbaf127156c8931a95c83a84"
+    },
+    "models/_served/20261123_1445/isic-convnext-tiny/best.pt": {
+      "bytes": 111359967,
+      "sha256": "4d5d659645e3789fcb28a047798f2036f08248840697abdbd7580acb0534fb96"
+    },
+    "models/_served/20261123_1445/isic-convnext-tiny/calibration.json": {
+      "bytes": 366,
+      "sha256": "9f6796fa46089dceb7ba27c42f6c26e75c920bdbc84bd0540a674564c0744143"
+    },
+    "models/_served/20261123_1445/isic-convnext-tiny/meta.json": {
+      "bytes": 2596,
+      "sha256": "11f2087c27ec08931c89eedf87368b7e12b3208649da1920f928eb3871c8b03e"
+    },
+    "models/_served/20261124_1341/dermai-b0-8class/best.pt": {
+      "bytes": 16350757,
+      "sha256": "235a1f51202f47338175a0830b73e14aea70e615f1c321a61544a7ad93e04aaf"
+    },
+    "models/_served/20261124_1341/dermai-b0-8class/calibration.json": {
+      "bytes": 364,
+      "sha256": "962892c24cbb5f1e1e18c02a87809a9a21b10e1c6c9e7c9393207b10b308127f"
+    },
+    "models/_served/20261124_1341/dermai-b0-8class/meta.json": {
+      "bytes": 3037,
+      "sha256": "5c3071350cf54747c1a4f9cf7ca03620feff272040bc7226994eaba793f0cd02"
+    },
+    "models/_served/20261124_1341/isic-convnext-small/best.pt": {
+      "bytes": 197947125,
+      "sha256": "5d0d06a6cfddc49309f5a4d8bf5bfbc1bd172cc5cf342f3dddf3b0f089aa07f3"
+    },
+    "models/_served/20261124_1341/isic-convnext-small/calibration.json": {
+      "bytes": 367,
+      "sha256": "68727515623cd53404e482b4f22a3fd4c3979a736ceaba4e717d982b1640f9a8"
+    },
+    "models/_served/20261124_1341/isic-convnext-small/meta.json": {
+      "bytes": 2596,
+      "sha256": "6654bf1d16c2f3a48179ad10069669095b75c5badbaf127156c8931a95c83a84"
+    },
+    "models/_served/20261124_1341/isic-convnext-tiny/best.pt": {
+      "bytes": 111359967,
+      "sha256": "4d5d659645e3789fcb28a047798f2036f08248840697abdbd7580acb0534fb96"
+    },
+    "models/_served/20261124_1341/isic-convnext-tiny/calibration.json": {
+      "bytes": 366,
+      "sha256": "9f6796fa46089dceb7ba27c42f6c26e75c920bdbc84bd0540a674564c0744143"
+    },
+    "models/_served/20261124_1341/isic-convnext-tiny/meta.json": {
+      "bytes": 2596,
+      "sha256": "11f2087c27ec08931c89eedf87368b7e12b3208649da1920f928eb3871c8b03e"
+    },
+    "models/_served/20261124_1342/dermai-b0-8class/best.pt": {
+      "bytes": 16350757,
+      "sha256": "235a1f51202f47338175a0830b73e14aea70e615f1c321a61544a7ad93e04aaf"
+    },
+    "models/_served/20261124_1342/dermai-b0-8class/calibration.json": {
+      "bytes": 364,
+      "sha256": "962892c24cbb5f1e1e18c02a87809a9a21b10e1c6c9e7c9393207b10b308127f"
+    },
+    "models/_served/20261124_1342/dermai-b0-8class/meta.json": {
+      "bytes": 3037,
+      "sha256": "5c3071350cf54747c1a4f9cf7ca03620feff272040bc7226994eaba793f0cd02"
+    },
+    "models/_served/20261124_1342/isic-convnext-small/best.pt": {
+      "bytes": 197947125,
+      "sha256": "5d0d06a6cfddc49309f5a4d8bf5bfbc1bd172cc5cf342f3dddf3b0f089aa07f3"
+    },
+    "models/_served/20261124_1342/isic-convnext-small/calibration.json": {
+      "bytes": 367,
+      "sha256": "68727515623cd53404e482b4f22a3fd4c3979a736ceaba4e717d982b1640f9a8"
+    },
+    "models/_served/20261124_1342/isic-convnext-small/meta.json": {
+      "bytes": 2596,
+      "sha256": "6654bf1d16c2f3a48179ad10069669095b75c5badbaf127156c8931a95c83a84"
+    },
+    "models/_served/20261124_1342/isic-convnext-tiny/best.pt": {
+      "bytes": 111359967,
+      "sha256": "4d5d659645e3789fcb28a047798f2036f08248840697abdbd7580acb0534fb96"
+    },
+    "models/_served/20261124_1342/isic-convnext-tiny/calibration.json": {
+      "bytes": 366,
+      "sha256": "9f6796fa46089dceb7ba27c42f6c26e75c920bdbc84bd0540a674564c0744143"
+    },
+    "models/_served/20261124_1342/isic-convnext-tiny/meta.json": {
+      "bytes": 2596,
+      "sha256": "11f2087c27ec08931c89eedf87368b7e12b3208649da1920f928eb3871c8b03e"
+    },
     "models/derm-cnn-8class/best.pt": {
       "bytes": 17045013,
       "sha256": "a7dc013b2956bebb6393b7eaf9c55e2ab85c00a82b5881b0107415c48fe657aa"
@@ -177,6 +289,66 @@
     "models/ensemble-high/calibration.json": {
       "bytes": 363,
       "sha256": "ab37b92f1602e8d24774ea808f404fdd14e53331091a3d52b3400daf222215a0"
+    },
+    "models/exp/s101/best.pt": {
+      "bytes": 111359967,
+      "sha256": "79ff7bd4b1f0f2096f8b20229afb8eb186c6cca095b613c20cfe16b3315dddf9"
+    },
+    "models/exp/s101/calibration.json": {
+      "bytes": 352,
+      "sha256": "5715bb5868e93c752a46b92ec8508a1e4608b468f5da7d54a990b77ef951c3dc"
+    },
+    "models/exp/s101/meta.json": {
+      "bytes": 3019,
+      "sha256": "591f6ee33caf38c996cabe41392d6f99bab450e0a98cd698f517646fe080adca"
+    },
+    "models/exp/s13/best.pt": {
+      "bytes": 111359967,
+      "sha256": "234d1143389d447cd5700be65c46c062cd059697de62ef214a6a153529b4776a"
+    },
+    "models/exp/s13/calibration.json": {
+      "bytes": 351,
+      "sha256": "88828b79958a75e854fe339a6b5e58467706804b578631232fee02c2f0287b87"
+    },
+    "models/exp/s13/meta.json": {
+      "bytes": 3002,
+      "sha256": "ccb14653c58c1551b6c60d026cdd3754f067e075db8a114d6015f37d8068e39c"
+    },
+    "models/exp/s7/best.pt": {
+      "bytes": 111359967,
+      "sha256": "4fac786c29f71ffdadf10b23d799d1b2899558bfdba776625d9f77599587cfd4"
+    },
+    "models/exp/s7/calibration.json": {
+      "bytes": 353,
+      "sha256": "7cca479791fd4ee853e4058ae5b7557871543805adaa921dc189fdf0fc4e73fb"
+    },
+    "models/exp/s7/meta.json": {
+      "bytes": 3008,
+      "sha256": "6ecdc56fcbdb2da419043f7af6a50e41f319fdcab78717b5b7f56a95544fe9c4"
+    },
+    "models/exp/s7_320/best.pt": {
+      "bytes": 111359967,
+      "sha256": "270d31e6b7137eb0d5dda0efd261248540056cfe175c44517d8901157086557e"
+    },
+    "models/exp/s7_320/calibration.json": {
+      "bytes": 354,
+      "sha256": "9ce4011f42aef77520413c21dd44c5d17cbd111a8938ce03a4955bb513563586"
+    },
+    "models/exp/s7_320/meta.json": {
+      "bytes": 3015,
+      "sha256": "dde9c1c92c4c1a0ff132533439394d6442c04a7e114759ea63e0ad2011e78fbe"
+    },
+    "models/exp/s7_scc2/best.pt": {
+      "bytes": 111359967,
+      "sha256": "75c392e5e4df5c2446d82112049f1c39b75bead78cd95da8b8f56c782a0b8b7c"
+    },
+    "models/exp/s7_scc2/calibration.json": {
+      "bytes": 356,
+      "sha256": "f93cabe5dbe51f9f9aaadc2716f5f0d6f14aaaae0409df081f8213e3a238c325"
+    },
+    "models/exp/s7_scc2/meta.json": {
+      "bytes": 3002,
+      "sha256": "6f41be04efc3a9562de1323b07d35e1a039cba4c38caaf97f1e3ffebd98b174f"
     },
     "models/isic-convnext-small/best.pt": {
       "bytes": 197947125,
