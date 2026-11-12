@@ -1,7 +1,8 @@
-"""Fit the malignancy-triage threshold for a fixed MEL/SCC sensitivity.
+"""Fit the malignancy-triage threshold for fixed malignant-class sensitivity.
 
 Triage escalates on the confidence-weighted share of counted evidence that
-names a malignancy (see `control/triage.py`). That share is a statistic of
+names a malignancy — melanoma, SCC or BCC (see `control/triage.py`). That
+share is a statistic of
 the tool pool, so its threshold cannot be reasoned out — it has to be
 measured. This script measures it on cached per-image probabilities for the
 honest test split (`report/power_cache/*__test__n*.pt`, written by
@@ -184,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache-dir", type=Path, default=CACHE_DIR)
     parser.add_argument("--ground-truth", type=Path, default=GROUND_TRUTH)
     parser.add_argument("--target-sensitivity", type=float, default=0.95)
+    parser.add_argument("--majority-floor", type=float, default=0.5,
+                        help="Referee majority floor used by the split rule")
     parser.add_argument("--out", type=Path,
                         default=ROOT_DIR / "calibration" / "triage.json")
     args = parser.parse_args(argv)
@@ -207,8 +210,8 @@ def main(argv: list[str] | None = None) -> int:
         "prevalence": result["prevalence"],
         "target_met": result["target_met"],
         "statistic": ("confidence-weighted share of member votes naming "
-                      "Melanoma or Squamous cell carcinoma, measured with "
-                      "the malignant-majority and split-vote rules"),
+                      "a malignant class (melanoma, SCC, BCC), measured "
+                      "with the malignant-majority and split-vote rules"),
         "split": "ISIC2019 challenge test, eight-class labelled rows",
         "members": [member["name"] for member in members],
         "curve": result["curve"],

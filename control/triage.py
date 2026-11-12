@@ -8,7 +8,8 @@ that escalates everything carries no triage signal.
 Triage asks a different question from "which class won": what share of the
 counted evidence points at a malignancy (melanoma or SCC)? The share is
 confidence-weighted over the distinct tools that actually voted, and it is
-compared against a threshold calibrated for a fixed MEL/SCC sensitivity
+compared against a threshold calibrated for a fixed malignant-class
+(melanoma, SCC, BCC) sensitivity
 (`calibration/triage.json`, written by `tools/calibrate_triage.py`). The
 class hypothesis keeps its own weighted majority, so Part A can show both:
 how suspicious the case is, and what the best class guess is.
@@ -26,7 +27,12 @@ from pathlib import Path
 from control.paths import ROOT_DIR
 from control.schemas import VerdictEnvelope
 
-MALIGNANT_CLASSES = frozenset({"Melanoma", "Squamous cell carcinoma"})
+# Every ISIC2019 class that is malignant and must never end a round as
+# `benign`. Melanoma and SCC were the original pair; BCC was added on
+# 2026-12-01 after the calibrated triage let a basal-cell case come out
+# benign, a regression the old escalate-everything behaviour had masked.
+MALIGNANT_CLASSES = frozenset({"Melanoma", "Squamous cell carcinoma",
+                               "Basal cell carcinoma"})
 
 CALIBRATION_PATH = ROOT_DIR / "calibration" / "triage.json"
 

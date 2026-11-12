@@ -190,8 +190,8 @@ class DatasetRunnerGUI(tk.Tk):
         self.tabs.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
         self.triage_tree = self._make_matrix_tab(
             "Screening decisions",
-            "Actual MEL/SCC vs other classes; inconclusive cases are retained "
-            "as abstentions.",
+            "Actual malignant classes (melanoma, SCC, BCC) vs the rest; "
+            "inconclusive cases are retained as abstentions.",
         )
         self.class_tree = self._make_matrix_tab(
             "8-class outcomes",

@@ -527,7 +527,12 @@ def confusion_summary(state_path: Path) -> dict:
         truth: {prediction: 0 for prediction in class_outputs}
         for truth in class_names
     }
-    triage_rows = {"MEL/SCC": {}, "Other 6 classes": {}}
+    # Grouped by the referee's malignant set (melanoma, SCC, BCC), not the
+    # old MEL/SCC pair: a BCC that came out benign is exactly the miss this
+    # table exists to expose.
+    from control.triage import MALIGNANT_CLASSES
+
+    triage_rows = {"malignant (MEL/SCC/BCC)": {}, "Other 5 classes": {}}
     triage_columns = ("suspicious", "benign", "inconclusive")
     for row in triage_rows.values():
         row.update({prediction: 0 for prediction in triage_columns})
@@ -568,9 +573,8 @@ def confusion_summary(state_path: Path) -> dict:
             )
 
         class_matrix[truth][final_output] += 1
-        actual_group = "MEL/SCC" if truth in {
-            "Melanoma", "Squamous cell carcinoma"
-        } else "Other 6 classes"
+        actual_group = ("malignant (MEL/SCC/BCC)" if truth in MALIGNANT_CLASSES
+                        else "Other 5 classes")
         triage_rows[actual_group][decision] += 1
         case_details.append({
             "stem": entry.get("stem"),

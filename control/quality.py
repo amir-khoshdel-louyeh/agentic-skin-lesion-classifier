@@ -89,15 +89,19 @@ def gate_cite(gate_evidence: dict, label: str = "") -> str:
 def quality_binds(quality: dict, active_gate: dict) -> bool:
     """May a round end `benign` on this image? Control decides, not prose.
 
-    Binds when the gate that ran on the ACTIVE image failed, or when the
-    Quality Agent itself said `flagged`. The gate term is what closes the
-    hole where an agent answers `cleaned` with a path whose gate still
-    fails (preprocess leaves this dataset blurry at 24.36), which used to
-    slip past the `verdict == "flagged"` test and allow a benign verdict
-    on an image the machine rejected.
+    The gate that ran on the ACTIVE image binds — the same bytes the
+    receipts were executed against. An agent `flagged` verdict no longer
+    blocks benign by itself: in a live round the Quality agent flagged an
+    image whose gate passed ("blur_variance 484.86 may indicate soft focus,
+    but the tool did not flag it"), and a judgement vetoing a passing
+    measurement is exactly the single-writer leak this module exists to
+    close. The verdict is still recorded in Part A.
+
+    A gate that did not run (no `passed` value) binds: absence of a
+    measurement is not permission. `quality` is accepted for the call
+    sites and kept in the record, not consulted here.
     """
-    return (not active_gate.get("passed", False)) \
-        or quality.get("verdict") == "flagged"
+    return not active_gate.get("passed", False)
 
 
 def _release_llm() -> None:

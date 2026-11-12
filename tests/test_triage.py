@@ -16,7 +16,8 @@ def vote(tool, cls, conf, flags=()):
 
 
 def test_malignant_share_is_confidence_weighted():
-    assert MALIGNANT_CLASSES == {"Melanoma", "Squamous cell carcinoma"}
+    assert MALIGNANT_CLASSES == {"Melanoma", "Squamous cell carcinoma",
+                                "Basal cell carcinoma"}
     assert malignant_share([vote("a", "Melanoma", 0.9),
                             vote("b", "Melanocytic nevi", 0.9)]) == 0.5
     assert malignant_share([vote("a", "Melanoma", 0.9),

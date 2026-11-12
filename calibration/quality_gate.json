@@ -1,0 +1,21 @@
+{
+  "blur_threshold": 10.02,
+  "target_flag_rate": 0.05,
+  "achieved_flag_rate": 0.05,
+  "n": 8238,
+  "percentiles": {
+    "p1": 4.98,
+    "p5": 10.02,
+    "p10": 12.04,
+    "p25": 17.79,
+    "p50": 29.67,
+    "p75": 52.83,
+    "p95": 170.99
+  },
+  "median": 29.67,
+  "legacy_threshold": 60.0,
+  "legacy_flag_rate": 0.786,
+  "split": "ISIC_2019_Test_Input",
+  "source": "tools/calibrate_quality_gate.py: blur cutoff at the 5th percentile of Laplacian variance",
+  "fitted_at": "2026-12-01T14:03:31+00:00"
+}

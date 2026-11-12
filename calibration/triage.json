@@ -1,14 +1,14 @@
 {
-  "threshold": 0.09,
+  "threshold": 0.08,
   "target_sensitivity": 0.95,
-  "sensitivity": 0.8908,
-  "specificity": 0.7538,
-  "escalation_rate": 0.4016,
+  "sensitivity": 0.9437,
+  "specificity": 0.6555,
+  "escalation_rate": 0.5833,
   "n": 6191,
-  "malignant_n": 1492,
-  "prevalence": 0.241,
+  "malignant_n": 2467,
+  "prevalence": 0.3985,
   "target_met": false,
-  "statistic": "confidence-weighted share of member votes naming Melanoma or Squamous cell carcinoma, measured with the malignant-majority and split-vote rules",
+  "statistic": "confidence-weighted share of member votes naming a malignant class (melanoma, SCC, BCC), measured with the malignant-majority and split-vote rules",
   "split": "ISIC2019 challenge test, eight-class labelled rows",
   "members": [
     "convnext-small",
@@ -20,120 +20,120 @@
   "curve": [
     {
       "threshold": 0.05,
-      "sensitivity": 0.8908,
-      "specificity": 0.7538,
-      "escalation_rate": 0.4016
+      "sensitivity": 0.9437,
+      "specificity": 0.6555,
+      "escalation_rate": 0.5833
     },
     {
       "threshold": 0.1,
-      "sensitivity": 0.8901,
-      "specificity": 0.754,
-      "escalation_rate": 0.4012
+      "sensitivity": 0.9433,
+      "specificity": 0.6557,
+      "escalation_rate": 0.5829
     },
     {
       "threshold": 0.15,
-      "sensitivity": 0.8834,
-      "specificity": 0.7636,
-      "escalation_rate": 0.3923
+      "sensitivity": 0.9388,
+      "specificity": 0.6662,
+      "escalation_rate": 0.5749
     },
     {
       "threshold": 0.2,
-      "sensitivity": 0.8653,
-      "specificity": 0.7972,
-      "escalation_rate": 0.3625
+      "sensitivity": 0.9258,
+      "specificity": 0.7065,
+      "escalation_rate": 0.5455
     },
     {
       "threshold": 0.25,
-      "sensitivity": 0.8492,
-      "specificity": 0.814,
-      "escalation_rate": 0.3458
+      "sensitivity": 0.9149,
+      "specificity": 0.7269,
+      "escalation_rate": 0.5288
     },
     {
       "threshold": 0.3,
-      "sensitivity": 0.8391,
-      "specificity": 0.8208,
-      "escalation_rate": 0.3382
+      "sensitivity": 0.9084,
+      "specificity": 0.7347,
+      "escalation_rate": 0.5216
     },
     {
       "threshold": 0.35,
-      "sensitivity": 0.8331,
-      "specificity": 0.824,
-      "escalation_rate": 0.3344
+      "sensitivity": 0.9051,
+      "specificity": 0.7401,
+      "escalation_rate": 0.517
     },
     {
       "threshold": 0.4,
-      "sensitivity": 0.8244,
-      "specificity": 0.8298,
-      "escalation_rate": 0.3279
+      "sensitivity": 0.8987,
+      "specificity": 0.7479,
+      "escalation_rate": 0.5098
     },
     {
       "threshold": 0.45,
-      "sensitivity": 0.8137,
-      "specificity": 0.8387,
-      "escalation_rate": 0.3185
+      "sensitivity": 0.8906,
+      "specificity": 0.7607,
+      "escalation_rate": 0.4988
     },
     {
       "threshold": 0.5,
-      "sensitivity": 0.8076,
-      "specificity": 0.8472,
-      "escalation_rate": 0.3106
+      "sensitivity": 0.8853,
+      "specificity": 0.7712,
+      "escalation_rate": 0.4904
     },
     {
       "threshold": 0.55,
-      "sensitivity": 0.8023,
-      "specificity": 0.85,
-      "escalation_rate": 0.3072
+      "sensitivity": 0.8829,
+      "specificity": 0.7744,
+      "escalation_rate": 0.4875
     },
     {
       "threshold": 0.6,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.65,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.7,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.75,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.8,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.85,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.9,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     },
     {
       "threshold": 0.95,
-      "sensitivity": 0.8016,
-      "specificity": 0.8504,
-      "escalation_rate": 0.3067
+      "sensitivity": 0.8824,
+      "specificity": 0.7752,
+      "escalation_rate": 0.4868
     }
   ],
   "source": "tools/calibrate_triage.py fit for target sensitivity 0.95",
-  "fitted_at": "2026-12-01T13:43:40+00:00",
+  "fitted_at": "2026-12-01T14:07:56+00:00",
   "default_threshold": 0.6
 }

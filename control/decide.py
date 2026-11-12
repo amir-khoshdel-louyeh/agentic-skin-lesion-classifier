@@ -4,8 +4,9 @@ Rules (locked layer, not doctor-editable):
 - Only receipted verdicts count (command + exit_code 0 + known class).
 - Triage and the class hypothesis are separate answers. Triage is the
   confidence-weighted share of the counted evidence that names melanoma
-  or SCC, compared with a threshold calibrated for a target MEL/SCC
-  sensitivity (`calibration/triage.json`). It decides escalation.
+  or SCC or BCC, compared with a threshold calibrated for a target
+  malignant-class sensitivity (`calibration/triage.json`). It decides
+  escalation.
 - With two or more distinct tools, a single borderline flag or a single
   nervous tool no longer escalates: the round escalates on a malignant
   share above the calibrated threshold, on a malignant majority, on no
@@ -27,12 +28,13 @@ from pathlib import Path
 
 from control.paths import ROOT_DIR
 from control.schemas import VerdictEnvelope
-from control.triage import load_policy, triage_of
+from control.triage import MALIGNANT_CLASSES, load_policy, triage_of
 
-# Both ISIC2019 malignancies escalate: SCC may never win a majority and
-# end up reported as benign. MALIGNANT_CLASS stays for compatibility.
+# Every malignant ISIC2019 class escalates: SCC may never win a majority
+# and BCC can lose to a benign class, and neither may be published as
+# benign. The set lives in control/triage.py so the calibrator and the
+# referee cannot disagree. MALIGNANT_CLASS stays for compatibility.
 MALIGNANT_CLASS = "Melanoma"
-MALIGNANT_CLASSES = (MALIGNANT_CLASS, "Squamous cell carcinoma")
 DECISIONS = ("benign", "suspicious", "inconclusive")
 
 # Referee rules (plan.tmp §7 Part A formula: which rule fired).
@@ -221,7 +223,7 @@ def decide(
                 "decision": "suspicious",
                 "reason": (f"malignancy share {share:.2f} >= "
                            f"{policy.threshold:.2f} (threshold calibrated "
-                           "for MEL/SCC sensitivity)"),
+                           "for malignant-class sensitivity)"),
                 "rule": RULE_MALIGNANCY_SHARE,
                 "verdicts_counted": counted,
                 "distinct_tools": len(unique),
@@ -483,7 +485,7 @@ def build_report(
             f"{triage.get('winner_share', 0.0):.2f}")
         if triage.get("target_sensitivity") is not None:
             lines.append(
-                "- Triage calibration: target MEL/SCC sensitivity "
+                "- Triage calibration: target malignant-class sensitivity "
                 f"{triage['target_sensitivity']} ({triage.get('source')})")
     if thresholds:
         lines.append(

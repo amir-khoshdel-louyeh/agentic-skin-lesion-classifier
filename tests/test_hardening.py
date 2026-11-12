@@ -327,8 +327,13 @@ def test_hardening_checks():
           quality_binds({"verdict": "cleaned"}, {"passed": False}) is True)
     check("quality-binds-cleaned-gate-ok",
           quality_binds({"verdict": "cleaned"}, {"passed": True}) is False)
-    check("quality-binds-agent-flag",
-          quality_binds({"verdict": "flagged"}, {"passed": True}) is True)
+    # ...but an LLM judgement may not veto a passing measurement: the
+    # agent flagged a gate-passing image in a live round, which put every
+    # such case beyond a benign verdict for no measured reason.
+    check("agent-flag-without-a-failing-gate-does-not-bind",
+          quality_binds({"verdict": "flagged"}, {"passed": True}) is False)
+    check("quality-binds-unmeasured-gate",
+          quality_binds({"verdict": "pass"}, {}) is True)
     check("quality-pass-gate-ok-is-free",
           quality_binds({"verdict": "pass"}, {"passed": True}) is False)
 

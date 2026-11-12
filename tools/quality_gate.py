@@ -23,10 +23,30 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 MIN_SIDE_PX = 128
+# Legacy absolute cutoff, kept as the fallback when no calibration exists.
 BLUR_THRESHOLD = 60.0
 BRIGHT_LO = 30.0
 BRIGHT_HI = 225.0
 CLIP_FRACTION = 0.25
+CALIBRATION_PATH = BASE_DIR / "calibration" / "quality_gate.json"
+
+
+def calibrated_blur_threshold(default: float = BLUR_THRESHOLD) -> float:
+    """Blur cutoff from the calibration artifact, else the legacy constant.
+
+    The legacy 60.0 was tuned on sharp clinical photographs and flags 78.6%
+    of the ISIC challenge test split as blurry (median Laplacian variance
+    29.7), which bound almost every round to "suspicious" before any model
+    voted. The artifact sets the cutoff from the dataset's own distribution
+    (`tools/calibrate_quality_gate.py`), so "blurry" means the blurriest
+    few percent of the images the system actually sees.
+    """
+    try:
+        payload = json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
+        value = float(payload["blur_threshold"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return default
+    return value if value > 0 else default
 
 
 def assess(image_path: str) -> dict:
@@ -36,13 +56,14 @@ def assess(image_path: str) -> dict:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     h, w = gray.shape
     blur = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    blur_threshold = calibrated_blur_threshold()
     mean_bright = float(gray.mean())
     dark_frac = float((gray < 8).mean())
     bright_frac = float((gray > 247).mean())
     flags: list[str] = []
     if min(h, w) < MIN_SIDE_PX:
         flags.append("low_resolution")
-    if blur < BLUR_THRESHOLD:
+    if blur < blur_threshold:
         flags.append("blurry")
     if not BRIGHT_LO <= mean_bright <= BRIGHT_HI:
         flags.append("bad_exposure")
@@ -58,6 +79,7 @@ def assess(image_path: str) -> dict:
             "width": w,
             "height": h,
             "blur_variance": round(blur, 2),
+            "blur_threshold": round(blur_threshold, 2),
             "mean_brightness": round(mean_bright, 2),
             "clipped_fraction": round(dark_frac + bright_frac, 4),
         },
