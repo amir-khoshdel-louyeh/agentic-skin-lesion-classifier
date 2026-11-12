@@ -68,6 +68,27 @@ def _text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def quality_evidence(gate: dict | None) -> str:
+    """Gate verdict in words plus bare measurements, for the prompts.
+
+    Agents cannot be trusted to compare a metric with its threshold: in
+    the 2026-12-01 sweep the Quality agent read "blur_variance=124.62"
+    against "blur_threshold=10.02" as failing and flagged a sharp image
+    in almost every round, steering every later session with a false
+    limitation. Pass/fail is control's call, so control states it, and
+    the threshold itself is not handed over — only what was measured.
+    """
+    gate = gate or {}
+    flags = list(gate.get("flags") or [])
+    verdict = "PASS" if gate.get("passed") else (
+        "FAIL (" + ", ".join(flags) + ")" if flags else "FAIL")
+    metrics = {k: v for k, v in (gate.get("metrics") or {}).items()
+               if k != "blur_threshold"}
+    return (", quality_gate verdict=" + verdict
+            + ", quality_gate flags=" + json.dumps(flags)
+            + ", quality measurements=" + json.dumps(metrics, sort_keys=True))
+
+
 FAILURE_CODES = (
     "bad_command", "image_mismatch", "not_in_pool", "image_missing",
     "unreadable_image", "exec_failed", "timeout", "tool_error", "vram",
@@ -591,9 +612,7 @@ def run_round(
     case_evidence = (
         "abcde risk_band=" + str(abcde.get("risk_band") or "unknown")
         + ", abcde_score=" + str(abcde.get("score"))
-        + ", quality_gate flags=" + json.dumps(active_gate.get("flags") or [])
-        + ", quality metrics=" + json.dumps(
-            active_gate.get("metrics") or {}, sort_keys=True)
+        + quality_evidence(active_gate)
         + "; " + format_segmentation_line(segmentation)
     )
     provenance = {
