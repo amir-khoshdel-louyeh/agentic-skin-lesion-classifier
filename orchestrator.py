@@ -29,6 +29,8 @@ from control.guard import run_guard
 from control.brain import (MAX_SESSIONS, diagnostic_pool, receipt_summary,
                        run_brain_step, run_specialist_briefs,
                        session_context_note, session_tools)
+from control.budget import stop_reason as session_budget_stop
+from control.triage import leader_class
 from control.manifest import (cleaned_output_path, load_manifest,
                               render_subset_for_case)
 from control.paths import resolve, startup_path_check
@@ -598,6 +600,8 @@ def run_round(
     receipt_cache: dict = {}
     steers: list[dict] = []
     sessions_log: list[dict] = []
+    budget_state: list[dict] = []
+    stop_reason_text = ""
     brain_history: list[dict] = []
     llm_sessions = 0
     brain_sessions = 0
@@ -674,7 +678,25 @@ def run_round(
                 for v in verified_list
             ],
         })
+        budget_state.append({
+            "n": session_no,
+            "tools": list(dict.fromkeys(
+                session_tools(v.command) for v in verified_list)),
+            "winner": leader_class(verdicts),
+        })
         if len(sessions_log) >= MAX_SESSIONS:
+            stop_reason_text = f"hard cap (MAX_SESSIONS={MAX_SESSIONS})"
+            break
+        # P2b: a session that added no new tool and did not move the
+        # leading class is the point of diminishing returns; the sweep ran
+        # six cases to the cap on repeats alone.
+        budget_reason = session_budget_stop(budget_state)
+        if budget_reason:
+            stop_reason_text = budget_reason
+            _observe("budget_stop", session=session_no, reason=budget_reason)
+            steers.append({"session": session_no, "stop": True, "steer": "",
+                           "why": budget_reason, "suggested_subset": [],
+                           "stopped": True})
             break
         order = run_brain_step(record, quality_text, brain_history,
                                pool_names, agent_id=agent_id)
@@ -864,6 +886,7 @@ def run_round(
         # replayed round cannot reproduce its own verdict.
         "tool_weights": tool_vote_weights,
         "triage": decision.get("triage"),
+        "stop_reason": stop_reason_text or "brain stop or single session",
     })
     _observe("round_end", duration_s=round(_time.perf_counter() - _round_t0, 3),
              decision=decision["decision"], rule=decision.get("rule"),

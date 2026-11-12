@@ -126,6 +126,29 @@ def winner_share(verdicts: list[VerdictEnvelope],
     return winner, (tally[winner] / total if total else 0.0)
 
 
+def leader_class(verdicts: list[VerdictEnvelope]) -> str | None:
+    """Leading class over distinct tools, one vote per tool.
+
+    Used by the session budget ("did the newest session change the top")
+    and display code; the referee's own weighted tally stays in decide().
+    """
+    best: dict[str, VerdictEnvelope] = {}
+    for verdict in verdicts:
+        if not verdict.is_countable():
+            continue
+        name = verdict.tool or (verdict.command or "").split()[-1]
+        if name not in best or (verdict.confidence or 0.0) > (
+                best[name].confidence or 0.0):
+            best[name] = verdict
+    tally: dict[str, float] = {}
+    for verdict in best.values():
+        if verdict.predicted_class is None:
+            continue
+        tally[verdict.predicted_class] = (
+            tally.get(verdict.predicted_class, 0.0) + 1.0)
+    return max(tally, key=tally.get) if tally else None
+
+
 def triage_of(verdicts: list[VerdictEnvelope],
               weights: dict[int, float] | None = None,
               policy: TriagePolicy | None = None) -> dict:
