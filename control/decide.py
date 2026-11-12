@@ -95,6 +95,7 @@ def decide(
     quality_flagged: bool = False,
     triage_policy=None,
     majority_floor: float = 0.5,
+    tool_weights: dict[str, float] | None = None,
 ) -> dict[str, object]:
     # plan.tmp T5: single-writer lock. ONLY re-executed VerdictEnvelopes
     # may vote. Anything else (e.g. a Quality Agent dict, critic text,
@@ -114,6 +115,8 @@ def decide(
         decision.setdefault("likely_confidence", likely_confidence)
         if triage_info is not None:
             decision.setdefault("triage", triage_info)
+        if tool_weights:
+            decision.setdefault("weighting", "accuracy")
         return decision
 
     countable = [v for v in verdicts if v.is_countable()]
@@ -135,7 +138,14 @@ def decide(
             best[tool] = v
     unique = list(best.values())
     counted = len(countable)
-    _weights = weights or {}
+    _weights = dict(weights or {})
+    # P1b: control-owned accuracy weights, keyed by tool name. They scale a
+    # vote; a tool still needs a receipt to count at all.
+    if tool_weights:
+        for _i, _v in enumerate(unique):
+            _name = receipt_tool(_v.command).replace("-", "_")
+            if _i not in _weights and _name in tool_weights:
+                _weights[_i] = float(tool_weights[_name])
     _tally: dict[str, float] = {}
     for _i, _v in enumerate(unique):
         _w = _weights.get(_i, 1.0)
@@ -425,6 +435,8 @@ def build_report(
         f"(verdicts counted: {decision.get('verdicts_counted', 0)}"
         + (f", distinct tools: {decision['distinct_tools']}"
            if "distinct_tools" in decision else "")
+        + (", weighting=calibrated accuracy"
+           if decision.get("weighting") else "")
         + ")",
     ]
     if decision.get("likely_class"):

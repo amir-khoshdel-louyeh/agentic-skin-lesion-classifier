@@ -36,6 +36,7 @@ from control.prompts import effective_thresholds
 from control.quality import (QUALITY_TOOLKIT, control_side_clean, gate_cite,
                              quality_binds, quality_line, resolve_cleaned_image,
                              run_quality)
+from control.toolweights import vote_weights
 from control.observability import append_event, event, new_run_id
 from control.router import format_segmentation_line, run_abcde, run_segmentation
 from control.schemas import VerdictEnvelope
@@ -758,10 +759,14 @@ def run_round(
              triggered=bool(diseases), shortlist=len(diseases))
     verdicts.extend(specialist_verdicts)
 
+    # P1b: the vote is weighted by each tool's calibrated accuracy, so a
+    # 0.65-accuracy model cannot outvote a 0.84 one on the same question.
+    tool_vote_weights = vote_weights()
     decision = decide(verdicts, borderline_threshold=borderline_threshold,
                       confidence_threshold=thresholds["confidence_threshold"],
                       critic_objection=critic_sustained,
-                      quality_flagged=quality_binds(quality, active_gate))
+                      quality_flagged=quality_binds(quality, active_gate),
+                      tool_weights=tool_vote_weights)
     # Persistent specialist disagreement is named, never averaged away:
     # two confident advocates for different diseases must refer.
     spec_classes = sorted({
@@ -853,6 +858,10 @@ def run_round(
         "reason": decision["reason"],
         "report": out.name,
         "thresholds": thresholds,
+        # Vote weights are part of the decision record: without them a
+        # replayed round cannot reproduce its own verdict.
+        "tool_weights": tool_vote_weights,
+        "triage": decision.get("triage"),
     })
     _observe("round_end", duration_s=round(_time.perf_counter() - _round_t0, 3),
              decision=decision["decision"], rule=decision.get("rule"),
