@@ -87,6 +87,23 @@ def assess(image_path: str) -> dict:
     }
 
 
+def agent_view(result: dict) -> dict:
+    """The tool's JSON without the cutoff it is compared against.
+
+    An agent handed both `blur_variance` and `blur_threshold` reads a
+    sharp image (124.62 vs 10.02) as failing, which is how the Quality
+    role reported "blurry" on images the gate had just passed, all sweep
+    long. Pass/fail is the gate's own answer and it is stated explicitly;
+    the cutoff itself stays in the control-side result.
+    """
+    if result.get("status") != "success":
+        return result
+    metrics = {k: v for k, v in (result.get("metrics") or {}).items()
+               if k != "blur_threshold"}
+    return {**result, "metrics": metrics,
+            "verdict": "pass" if result.get("quality_pass") else "fail"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Image quality gate.")
     parser.add_argument("--image", dest="image_path", required=True)
@@ -95,7 +112,7 @@ def main() -> int:
         print(json.dumps({"status": "error",
                            "message": f"Image not found: {args.image_path}"}))
         return 1
-    print(json.dumps(assess(args.image_path), indent=2))
+    print(json.dumps(agent_view(assess(args.image_path)), indent=2))
     return 0
 
 

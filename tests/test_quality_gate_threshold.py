@@ -56,3 +56,42 @@ def test_gate_failure_names_its_flags():
                                "metrics": {"blur_variance": 3.1}})
 
     assert "verdict=FAIL (blurry, clipped)" in failed
+
+
+def test_tool_output_hides_the_cutoff_from_agents():
+    """The Quality role runs the gate itself; it must not see the bar."""
+    shown = gate.agent_view({
+        "status": "success", "quality_pass": True, "uncertainty_flags": [],
+        "metrics": {"blur_variance": 124.62, "blur_threshold": 10.02},
+    })
+
+    assert shown["verdict"] == "pass"
+    assert "blur_threshold" not in shown["metrics"]
+    assert shown["metrics"]["blur_variance"] == 124.62
+
+
+def test_control_record_keeps_the_cutoff(monkeypatch):
+    """Control re-adds it after the subprocess, so the audit stays complete."""
+    import control.guard as guard
+
+    class Payload:
+        status = "success"
+        quality_pass = True
+        metrics = {"blur_variance": 124.62}
+        uncertainty_flags = []
+        message = ""
+
+    class Proc:
+        returncode = 0
+        stdout = "{}"
+        stderr = ""
+
+    monkeypatch.setattr(guard.subprocess, "run",
+                        lambda *a, **k: Proc())
+    monkeypatch.setattr(guard, "parse_tool_json", lambda _s: Payload())
+    monkeypatch.setattr("control.vram.unload_ollama", lambda: False)
+
+    out = guard.run_guard("case.jpg")
+
+    assert out["passed"] is True
+    assert out["metrics"]["blur_threshold"] > 0

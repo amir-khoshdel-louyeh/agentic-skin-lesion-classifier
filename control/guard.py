@@ -46,7 +46,18 @@ def run_guard(image: str) -> dict:
     if payload.quality_pass is None:
         return {"passed": False, "metrics": {}, "flags": ["tool_failed"],
                 "error": "quality gate omitted quality_pass"}
+    metrics = dict(payload.metrics or {})
+    # The agent-facing JSON leaves out the cutoff it is compared against
+    # (see tools/quality_gate.agent_view): agents invert the comparison.
+    # The control-side record keeps it so a reviewer can re-derive the
+    # pass/fail from the numbers.
+    try:
+        from tools.quality_gate import calibrated_blur_threshold
+        metrics.setdefault("blur_threshold",
+                           round(calibrated_blur_threshold(), 2))
+    except Exception:  # noqa: BLE001 - the verdict still stands
+        pass
     return {"passed": payload.quality_pass,
-            "metrics": payload.metrics or {},
+            "metrics": metrics,
             "flags": list(payload.uncertainty_flags),
             "error": ""}
